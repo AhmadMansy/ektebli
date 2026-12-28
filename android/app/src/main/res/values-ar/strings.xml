@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">اكتبلي</string>
+    <string name="title_activity_main">اكتبلي</string>
+    <string name="keyboard_name">اكتبلي: الكتابة بالصوت</string>
+    <string name="share_target">تفريغ بـ اكتبلي</string>
+    <string name="channel">التسجيل والتفريغ</string>
+    <string name="recording">جارٍ تسجيل ملاحظة</string>
+    <string name="transcribing">جارٍ التفريغ</string>
+    <string name="stop">إيقاف</string>
+    <string name="speak">اتكلم دلوقتي</string>
+    <string name="finishing">بكتب آخر كلام</string>
+    <string name="tap_to_speak">اضغط واتكلم</string>
+    <string name="mic_needed">اضغط على المايك للسماح باستخدامه</string>
+    <string name="mic_error">المايك مشغول. اضغط وجرّب تاني</string>
+    <string name="back_to_keyboard">الرجوع لكيبورد الحروف</string>
+    <string name="language">لغة الكلام</string>
+    <string name="space">مسافة</string>
+    <string name="delete">مسح</string>
+    <string name="enter">إدخال</string>
+</resources>

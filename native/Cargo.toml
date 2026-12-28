@@ -1,0 +1,25 @@
+[package]
+name = "ektebli-native"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[lib]
+name = "ektebli"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+tinyasr = { path = "vendor/tinyasr" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+# unwind, not abort: a panic in the engine becomes a Java exception instead of killing the app
+panic = "unwind"
+strip = true

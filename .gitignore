@@ -1,0 +1,9 @@
+node_modules/
+dist/
+test-results/
+native/target/
+# fetched by `pnpm models` and built by `pnpm native`
+android/app/src/main/assets/models/
+android/app/src/*/jniLibs/
+*.keystore
+*.jks

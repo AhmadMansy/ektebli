@@ -1,0 +1,10 @@
+<!-- Notes are private: never to a cloud backup, only straight to the owner's new phone. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" /><exclude domain="file" /><exclude domain="database" />
+        <exclude domain="sharedpref" /><exclude domain="external" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="notes/" /><include domain="sharedpref" path="." />
+    </device-transfer>
+</data-extraction-rules>

@@ -1,0 +1,6 @@
+<!-- mode "voice": keyboards with a mic key that follow Android's voice input setting switch to this one -->
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="com.sanabelapps.ektebli.MainActivity"
+    android:supportsSwitchingToNextInputMethod="true">
+    <subtype android:label="@string/keyboard_name" android:imeSubtypeMode="voice" android:overridesImplicitlyEnabledSubtype="true" />
+</input-method>

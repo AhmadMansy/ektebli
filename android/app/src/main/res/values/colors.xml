@@ -1,0 +1,13 @@
+<resources>
+    <color name="board">#E6EAF2</color>
+    <color name="key">#FFFFFF</color>
+    <color name="ink">#16213A</color>
+    <color name="ink_soft">#55607A</color>
+    <color name="pen">#2346E0</color>
+    <color name="on_pen">#FFFFFF</color>
+    <color name="marker">#FFE04A</color>
+    <color name="record">#D42F28</color>
+    <color name="ripple">#332346E0</color>
+    <color name="icon">#2346E0</color>
+    <color name="page">#F3F5F9</color>
+</resources>

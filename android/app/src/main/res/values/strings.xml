@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">Ektebli</string>
+    <string name="title_activity_main">Ektebli</string>
+    <string name="package_name" translatable="false">com.sanabelapps.ektebli</string>
+    <string name="custom_url_scheme" translatable="false">com.sanabelapps.ektebli</string>
+    <string name="keyboard_name">Ektebli voice typing</string>
+    <string name="share_target">Transcribe with Ektebli</string>
+    <string name="channel">Recording and transcription</string>
+    <string name="recording">Recording a note</string>
+    <string name="transcribing">Transcribing</string>
+    <string name="stop">Stop</string>
+    <string name="speak">Speak now</string>
+    <string name="finishing">Writing the last words</string>
+    <string name="tap_to_speak">Tap to speak</string>
+    <string name="mic_needed">Tap the mic to allow the microphone</string>
+    <string name="mic_error">The microphone is busy. Tap to try again</string>
+    <string name="back_to_keyboard">Back to the letters keyboard</string>
+    <string name="language">Speech language</string>
+    <string name="space">Space</string>
+    <string name="delete">Delete</string>
+    <string name="enter">Enter</string>
+</resources>
