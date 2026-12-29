@@ -1,5 +1,6 @@
 package com.sanabelapps.ektebli
 
+import com.sanabelapps.ektebli.kb.Erase
 import com.sanabelapps.ektebli.kb.Clips
 import com.sanabelapps.ektebli.kb.Glide
 import com.sanabelapps.ektebli.kb.Layouts
@@ -129,6 +130,16 @@ class KeyboardTest {
             val all = keys.flatMap { listOf(it.label) + it.alts }
             for (c in "ابتثجحخدذرزسشصضطظعغفقكلمنهويءأإآؤئةى") assertTrue("$order $c", "$c" in all)
         }
+    }
+
+    @Test
+    fun slidingFromDeleteTakesWords() {
+        fun left(s: String, n: Int) = s.take(Erase.keep(s, n).first)
+        assertEquals("See you ", left("See you Friday after work", 3))
+        assertEquals("See you Friday after work", left("See you Friday after work", 0))
+        assertEquals("أشوفك ", left("أشوفك يوم الجمعة، ", 2))
+        assertEquals("ok ", left("ok 😂😂", 1))
+        assertEquals(0 to 2, Erase.keep("two words", 9))
     }
 
     @Test

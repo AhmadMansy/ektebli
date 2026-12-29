@@ -33,7 +33,10 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
         fun onSlide(steps: Int)
         /** Swiped over the space bar: another language. */
         fun onSwipeLanguage(forward: Boolean)
-        /** Slid left from the delete key: one more word. */
+        /** Slid left from the delete key: mark that many words. Gives how many there were, or -1: can't mark here. */
+        fun onErase(words: Int): Int
+        /** The end of that slide: delete what is marked, or leave it. */
+        fun onErased(delete: Boolean)
         fun onDeleteWord()
         /** Held the language key. */
         fun onHoldLanguage()
@@ -50,6 +53,9 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
         var steering = false // the held space bar moves the cursor
         var holding = false // choosing in the pop-up
         var repeats = 0
+        var words = 0 // marked by sliding from the delete key
+        var blind = false // the field can't mark: words go at once
+        var at = x
         val xs = ArrayList<Float>()
         val ys = ArrayList<Float>()
         var gliding = false
@@ -143,7 +149,7 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 // fast typing: the next finger lands before the last one lifts
-                for (t in touches.values.toList()) if (!t.done && !t.holding && !t.sliding && t.box.key.act == null) { finish(t); t.done = true }
+                for (t in touches.values.toList()) if (!t.done && !t.holding && !t.sliding && (t.box.key.act == null || t.box.key.act == Act.DELETE && t.repeats == 0)) { finish(t); end(t); t.done = true }
                 val b = at(e.getX(i), e.getY(i)) ?: return true
                 val t = Touch(b, e.getX(i), e.getY(i))
                 touches[e.getPointerId(i)] = t
@@ -168,7 +174,8 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
         val k = t.box.key
         on.onPress(k)
         if (k.act?.repeats == true) {
-            on.onAct(k.act, 0)
+            // a slide must find the text whole, so a tap on delete counts when the finger lifts
+            if (k.act != Act.DELETE) on.onAct(k.act, 0)
             postDelayed(t.again, 400)
             t.repeats = 0
         } else {
@@ -197,8 +204,15 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
                 }
             }
             k.act == Act.DELETE -> {
-                val step = 30 * density
-                if (t.lastX - x > step) { removeCallbacks(t.again); t.sliding = true; t.lastX -= step; on.onDeleteWord() }
+                t.at = x
+                if (!t.sliding && t.x - x > START * density) { removeCallbacks(t.again); t.sliding = true }
+                if (!t.sliding) return
+                val n = if (t.x - x < START * density) 0 else 1 + ((t.x - x - START * density) / (STEP * density)).toInt()
+                if (n == t.words || t.blind && n < t.words) return
+                val found = if (t.blind) -1 else on.onErase(n)
+                if (found < 0) { t.blind = true; repeat(n - t.words) { on.onDeleteWord() } }
+                if (found != t.words) on.onPress(k)
+                t.words = if (found < 0) n else found
             }
             k.act == null && glide && layout.letters && k.label[0].isLetter() && touches.size == 1 -> {
                 if (!t.gliding && hypot(x - t.x, y - t.y) > keyWidth * 0.9f) { t.gliding = true; removeCallbacks(t.hold); pop.hide() }
@@ -234,6 +248,8 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
             t.gliding -> on.onGlide(t.xs.toFloatArray(), t.ys.toFloatArray(), map)
             t.sliding && k.act == Act.SPACE && !t.steering -> { val right = t.lastX > t.x; t.done = true; on.onSwipeLanguage(right) }
             t.steering && t.sliding -> {}
+            t.sliding && k.act == Act.DELETE -> if (!t.blind) on.onErased(t.words > 0)
+            k.act == Act.DELETE && t.repeats == 0 -> run(k)
             t.sliding || k.act?.repeats == true -> {}
             else -> run(k)
         }
@@ -245,6 +261,7 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
 
     private fun release() {
         touches.values.forEach(::end)
+        if (touches.values.any { it.sliding && !it.done && !it.blind && it.box.key.act == Act.DELETE }) on.onErased(false)
         touches.clear()
         pop.hide()
     }
@@ -323,12 +340,49 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
                 d.draw(c)
             }
         }
+        touches.values.firstOrNull { it.sliding && !it.done && it.box.key.act == Act.DELETE }?.let { slider(c, it) }
         touches.values.firstOrNull { it.gliding && !it.done }?.let { t ->
             val p = Path()
             val from = maxOf(0, t.xs.size - 60)
             for (i in from until t.xs.size) if (i == from) p.moveTo(t.xs[i] * keyWidth, t.ys[i] * keyWidth) else p.lineTo(t.xs[i] * keyWidth, t.ys[i] * keyWidth)
             c.drawPath(p, trail)
         }
+    }
+
+    /** The delete key as a handle on its row: every tick is a word. */
+    private fun slider(c: Canvas, t: Touch) {
+        val f = t.box.face
+        val r = RectF(boxes.filter { it.hit.top == t.box.hit.top }.minOf { it.hit.left } + 3 * density, f.top, f.right, f.bottom)
+        val round = maxOf(skin.radius, 7f) * density
+        val half = minOf(f.width() / 2, 22 * density)
+        val x = (f.centerX() + t.at - t.x).coerceIn(r.left + half, r.right - half)
+        fun area(from: Float, color: Int) { paint.color = color; c.drawRoundRect(from, r.top, r.right, r.bottom, round, round, paint) }
+        area(r.left, skin.board)
+        area(r.left, skin.soft and 0xFFFFFF or 0x40000000)
+        area(x - half, skin.board)
+        area(x - half, skin.pen and 0xFFFFFF or 0x40000000)
+        var tick = f.centerX() - START * density
+        var i = 1
+        while (tick > r.left + 6 * density) {
+            paint.color = (if (tick > x) skin.pen else skin.soft) and 0xFFFFFF or 0x99000000.toInt()
+            val tall = r.height() * (if (i % 4 == 0) 0.2f else 0.1f)
+            c.drawRoundRect(tick - density, r.centerY() - tall, tick + density, r.centerY() + tall, density, density, paint)
+            tick -= STEP * density
+            i++
+        }
+        paint.color = skin.pen
+        c.drawRoundRect(x - half, r.top, x + half, r.bottom, round, round, paint)
+        val d = icons.getOrPut(R.drawable.ic_backspace) { context.getDrawable(R.drawable.ic_backspace)!!.mutate() }
+        val s = (12 * density).toInt()
+        d.setTint(skin.onPen)
+        d.setBounds(x.toInt() - s, r.centerY().toInt() - s, x.toInt() + s, r.centerY().toInt() + s)
+        d.draw(c)
+    }
+
+    private companion object {
+        /** Sliding from the delete key, in dp: to the first word, and from word to word. */
+        const val START = 16f
+        const val STEP = 26f
     }
 
     // ---- screen readers

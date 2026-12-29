@@ -37,6 +37,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.sanabelapps.ektebli.asr.Dictation
+import com.sanabelapps.ektebli.kb.Erase
 import com.sanabelapps.ektebli.kb.Act
 import com.sanabelapps.ektebli.kb.Clips
 import com.sanabelapps.ektebli.kb.Glide
@@ -135,6 +136,7 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
     // ---- the field
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
+        marked = null
         super.onStartInputView(info, restarting)
         prefs.reload()
         if (looks() != builtFor) setInputView(onCreateInputView())
@@ -176,7 +178,7 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
         selEnd = end
         // the user tapped elsewhere in the text: what was said stays where it is, go on from the new place
         if (state == State.LISTENING && composing.isNotEmpty() && compStart >= 0 && (start < compStart || end > compEnd)) restart()
-        lookSoon()
+        if (marked == null) lookSoon()
     }
 
     override fun onEvaluateFullscreenMode() = false
@@ -650,6 +652,35 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
     override fun onSlide(steps: Int) {
         if (step(steps)) return
         repeat(kotlin.math.abs(steps)) { go(if (steps > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT) }
+    }
+
+    private class Marked(val text: String, val end: Int)
+    private var marked: Marked? = null
+
+    /** The words are selected, so every app shows what is about to go. */
+    override fun onErase(words: Int): Int {
+        val ic = currentInputConnection ?: return -1
+        val m = marked ?: run {
+            if (composing.isNotEmpty() || input() == InputType.TYPE_NULL) return -1
+            val at = selection(ic) ?: return -1
+            if (at.first != at.second) return -1
+            Marked(ic.getTextBeforeCursor(2000, 0)?.toString() ?: return -1, at.first).also { marked = it }
+        }
+        val (keep, n) = Erase.keep(m.text, words)
+        ic.setSelection(m.end - (m.text.length - keep), m.end)
+        return n
+    }
+
+    override fun onErased(delete: Boolean) {
+        val m = marked ?: return
+        marked = null
+        val ic = currentInputConnection ?: return
+        if (delete) {
+            fix = null; glided = emptyList(); autoSpace = false
+            selecting(false)
+            ic.commitText("", 1)
+        } else ic.setSelection(m.end, m.end)
+        lookSoon()
     }
 
     override fun onDeleteWord() {
