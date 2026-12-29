@@ -34,6 +34,9 @@ class Clips(private val file: File) {
         if (all.any { !it.pinned && now - it.time >= life }) set(all.filter { it.pinned || now - it.time < life })
     }
 
+    /** Pinned texts from a backup. */
+    fun addPinned(texts: List<String>, now: Long) = set(texts.filter { t -> t.isNotBlank() && all.none { it.text == t && it.pinned } }.map { Clip(it, now, true) } + all.filter { it.pinned || it.text !in texts })
+
     fun pin(text: String) = set(all.map { if (it.text == text) it.copy(pinned = !it.pinned) else it })
     fun remove(text: String) = set(all.filter { it.text != text })
     fun clear() = set(all.filter { it.pinned })

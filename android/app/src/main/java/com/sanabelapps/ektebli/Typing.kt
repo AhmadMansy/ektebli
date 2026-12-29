@@ -2,6 +2,7 @@ package com.sanabelapps.ektebli
 
 import android.os.Handler
 import android.os.Looper
+import com.sanabelapps.ektebli.kb.Dates
 import com.sanabelapps.ektebli.kb.Glide
 import com.sanabelapps.ektebli.kb.Learned
 import com.sanabelapps.ektebli.kb.Shift
@@ -10,18 +11,18 @@ import com.sanabelapps.ektebli.kb.Suggest
 import com.sanabelapps.ektebli.kb.isWordChar
 import com.sanabelapps.ektebli.kb.lastWord
 import com.sanabelapps.ektebli.kb.previousWord
-import java.io.BufferedReader
 import java.io.File
+import java.time.LocalDateTime
 import java.util.concurrent.Executors
 
 /** The words: what the bar offers, corrections, swiped words, and what is learned. */
-class Typing(private val desk: Desk, files: File, open: (String) -> BufferedReader) {
+class Typing(private val desk: Desk, files: File, private val suggest: Suggest) {
     private class Fix(val typed: String, val written: String)
 
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
-    private val suggest = Suggest(open)
     private val file = File(files, "keyboard/words.tsv")
+    private val restored = File(files, RESTORED) // words from a backup
     private val learned get() = suggest.learned
     private var options = Suggest.Options("en", listOf("en"))
     private var asked = 0
@@ -33,10 +34,11 @@ class Typing(private val desk: Desk, files: File, open: (String) -> BufferedRead
     /** Takes in the settings, and reads the word lists that are missing. */
     fun load() {
         val p = desk.prefs
-        options = Suggest.Options(p.lang, p.langs, p.on("correct"), p.on("mixed"), p.shortcuts.mapKeys { it.key.lowercase() }, p.hidden)
+        options = Suggest.Options(p.lang, p.langs, p.on("correct"), p.on("mixed"), p.shortcuts.entries.associate { it.key.lowercase() to Dates.fill(it.value, LocalDateTime.now()) }, p.hidden)
         // the app can empty this file ("forget my words"): then what is in memory goes too
         if (p.forget) { p.forget = false; file.delete(); suggest.learned = null }
         if (learned == null) suggest.learned = Learned(file)
+        if (restored.exists()) worker.execute { learned?.merge(restored); restored.delete() }
         val arabic = p.arabic
         for (lang in if (p.on("mixed")) (listOf(p.lang) + p.langs).distinct() else listOf(p.lang)) if (!suggest.ready(lang, arabic)) worker.execute {
             suggest.load(lang, arabic)
@@ -67,17 +69,18 @@ class Typing(private val desk: Desk, files: File, open: (String) -> BufferedRead
         }
     }
 
-    /** Suggestions for where the cursor is now. [clip]: what was just copied. */
-    fun look(clip: List<Strip.Item>) {
+    /** Suggestions for where the cursor is now. [first]: what goes before them, [clip]: what was just copied. */
+    fun look(first: List<Strip.Item>, clip: List<Strip.Item>) {
         val mine = ++asked
-        if (!desk.field.prose || !desk.prefs.on("suggest") || desk.selected) return desk.offer(clip)
+        if (!desk.field.prose || !desk.prefs.on("suggest") || desk.selected) return desk.offer((first + clip).take(MOST))
         val before = before()
         val word = lastWord(before)
         if (glided.firstOrNull() == word && word.isNotEmpty()) return desk.offer(glided.take(4).mapIndexed { i, w -> Strip.Item(w, strong = i == 0) })
         val o = options
+        val now = Dates.offers(word, LocalDateTime.now()).map { Strip.Item(it, Strip.Kind.PHRASE) }
         worker.execute {
             val items = suggest.items(before, o)
-            main.post { if (mine == asked) desk.offer(if (word.isEmpty()) (clip + items).take(3) else items) }
+            main.post { if (mine == asked) desk.offer(if (word.isEmpty()) (first + clip + items).take(MOST) else if (first.isEmpty() && now.isEmpty()) items else (first + now + items).take(MOST)) }
         }
     }
 
@@ -152,6 +155,8 @@ class Typing(private val desk: Desk, files: File, open: (String) -> BufferedRead
         return !there
     }
 
+    fun common(word: String) = suggest.common(word)
+
     /** The words a swipe may mean, best first. */
     fun decode(xs: FloatArray, ys: FloatArray, map: Glide.Map, shift: Shift = Shift.OFF): List<String> {
         val words = suggest.words(desk.prefs.lang) ?: return emptyList()
@@ -183,5 +188,11 @@ class Typing(private val desk: Desk, files: File, open: (String) -> BufferedRead
         }
         if (g != null && before().endsWith(g)) { replaceWord(g, ""); return true }
         return false
+    }
+
+    companion object {
+        /** Where the app leaves the words of a backup for the keyboard. */
+        const val RESTORED = "keyboard/words-in.tsv"
+        private const val MOST = 3
     }
 }

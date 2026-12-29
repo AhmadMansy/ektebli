@@ -1,17 +1,21 @@
 package com.sanabelapps.ektebli
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.util.AtomicFile
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 
 /**
  * Notes as plain files: `<id>.json` (title, dates, state), `<id>.txt` (the text) and, for transcribed files,
- * `<id>.tsv` (start, end, text of each piece, for subtitles). Files and not a database, because the text of an
+ * `<id>.tsv` (start, end, text of each piece, for subtitles and for listening). The sound, when it is kept, is
+ * `<id>.aac` (recorded) or `<id>.media` (a copy of a shared file). Files and not a database, because the text of an
  * audiobook is larger than a SQLite cursor window, and appending keeps what is written if the app is killed.
  */
-class Notes private constructor(private val dir: File) {
+class Notes private constructor(private val app: Context, private val dir: File) {
     enum class State { QUEUED, WORKING, DONE, STOPPED, ERROR }
 
     data class Note(
@@ -24,6 +28,12 @@ class Notes private constructor(private val dir: File) {
         val updated: Long,
         val seconds: Double = 0.0,
         val error: String? = null,
+        val pinned: Boolean = false,
+        val tags: List<String> = emptyList(),
+        /** When it was thrown away; it is really deleted a little later. 0: it wasn't. */
+        val deleted: Long = 0,
+        /** The chosen file, which we may go on reading. */
+        val source: String? = null,
     )
 
     private fun f(id: String, ext: String): File {
@@ -43,6 +53,7 @@ class Notes private constructor(private val dir: File) {
     fun put(n: Note) {
         val j = JSONObject().put("kind", n.kind).put("title", n.title).put("lang", n.lang).put("state", n.state.name)
             .put("created", n.created).put("updated", n.updated).put("seconds", n.seconds).putOpt("error", n.error)
+            .put("pinned", n.pinned).put("tags", JSONArray(n.tags)).put("deleted", n.deleted).putOpt("source", n.source)
         write(f(n.id, "json"), j.toString())
     }
 
@@ -50,10 +61,15 @@ class Notes private constructor(private val dir: File) {
     fun get(id: String): Note? {
         val file = f(id, "json")
         if (!file.exists()) return null
+        return read(id, file)
+    }
+
+    private fun read(id: String, file: File): Note {
         val j = JSONObject(String(AtomicFile(file).readFully()))
         return Note(
             id, j.getString("kind"), j.getString("title"), j.getString("lang"), State.valueOf(j.getString("state")),
             j.getLong("created"), j.getLong("updated"), j.getDouble("seconds"), j.optString("error").ifEmpty { null },
+            j.optBoolean("pinned"), j.optJSONArray("tags")?.let { a -> List(a.length(), a::getString) }.orEmpty(), j.optLong("deleted"), j.optString("source").ifEmpty { null },
         )
     }
 
@@ -61,13 +77,15 @@ class Notes private constructor(private val dir: File) {
     @Synchronized
     fun update(id: String, change: (Note) -> Note): Note? = get(id)?.let(change)?.also(::put)
 
-    /** Newest first; with [query], those whose title or text has it. */
-    fun list(query: String = ""): List<Note> {
+    /** Pinned ones first, then the newest; with [query], those whose title, text or tags have it. */
+    fun list(query: String = "", tag: String = ""): List<Note> {
         val q = fold(query.trim())
+        purge()
         return dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty()
             .mapNotNull { runCatching { get(it.nameWithoutExtension) }.getOrNull() }
-            .filter { q.isEmpty() || fold(it.title).contains(q) || fold(text(it.id)).contains(q) }
-            .sortedByDescending { it.created }
+            .filter { it.deleted == 0L && (tag.isEmpty() || tag in it.tags) }
+            .filter { q.isEmpty() || it.tags.any { t -> fold(t).contains(q) } || fold(it.title).contains(q) || fold(text(it.id)).contains(q) }
+            .sortedWith(compareBy<Note> { !it.pinned }.thenByDescending { it.created })
     }
 
     fun text(id: String): String = f(id, "txt").let { if (it.exists()) it.readText() else "" }
@@ -94,10 +112,54 @@ class Notes private constructor(private val dir: File) {
 
     fun hasSubtitles(id: String) = f(id, "tsv").exists()
 
-    fun srt(id: String): String = toSrt(f(id, "tsv").readLines())
+    fun srt(id: String): String = toSrt(pieces(id))
+    fun vtt(id: String): String = "WEBVTT\n\n" + toSrt(pieces(id)).replace(Regex("(\\d\\d:\\d\\d:\\d\\d),(\\d{3})"), "$1.$2")
 
     @Synchronized
-    fun delete(id: String) = listOf("json", "txt", "tsv").forEach { AtomicFile(f(id, it)).delete() }
+    fun delete(id: String) {
+        get(id)?.source?.let { s -> runCatching { app.contentResolver.releasePersistableUriPermission(Uri.parse(s), Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
+        for (e in PARTS) AtomicFile(f(id, e)).delete()
+    }
+
+    /** Really deletes what was thrown away long enough ago that no "undo" is on the screen. */
+    private fun purge() = dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty()
+        .mapNotNull { runCatching { get(it.nameWithoutExtension) }.getOrNull() }
+        .filter { it.deleted > 0 && System.currentTimeMillis() - it.deleted > 60_000 }.forEach { delete(it.id) }
+
+    fun recorded(id: String) = f(id, "aac")
+    fun media(id: String) = f(id, "media")
+
+    /** What to play for this note. */
+    fun sound(id: String): Uri? = recorded(id).takeIf { it.length() > 0 }?.let(Uri::fromFile) ?: media(id).takeIf { it.exists() }?.let(Uri::fromFile)
+        ?: get(id)?.source?.let(Uri::parse)?.takeIf { u -> runCatching { app.contentResolver.openFileDescriptor(u, "r")?.use { true } }.getOrNull() == true }
+
+    /** Bytes the sound takes in our storage. */
+    fun soundSize(id: String) = recorded(id).length() + media(id).length()
+
+    @Synchronized
+    fun dropSound(id: String) { recorded(id).delete(); media(id).delete() }
+
+    fun pieces(id: String): List<String> = f(id, "tsv").let { if (it.exists()) it.readLines() else emptyList() }
+
+    /** Every file worth a backup. */
+    fun files(): List<File> = list().filter { it.state != State.QUEUED && it.state != State.WORKING }.flatMap { n -> PARTS.map { f(n.id, it) } }.filter { it.exists() }
+
+    /** Takes in the notes of a backup from [from]. */
+    @Synchronized
+    fun take(from: File): Int {
+        var n = 0
+        for (j in from.listFiles { f -> f.name.endsWith(".json") && f.name[0].isDigit() }.orEmpty()) {
+            val id = j.nameWithoutExtension
+            val theirs = runCatching { read(id, j) }.getOrNull() ?: continue
+            val mine = get(id)
+            if (mine != null && mine.deleted == 0L && mine.updated >= theirs.updated) continue
+            if (mine != null) delete(id)
+            for (e in PARTS) if (e != "json") File(from, "$id.$e").let { if (it.exists()) it.copyTo(f(id, e), true) }
+            put(theirs.copy(deleted = 0, source = null, state = if (theirs.state == State.QUEUED || theirs.state == State.WORKING) State.STOPPED else theirs.state)) // the file it came from is on the other phone
+            n++
+        }
+        return n
+    }
 
     /** Work that was cut off when the app was killed. Call once, before any job starts. */
     fun markInterrupted() = list().filter { it.state == State.QUEUED || it.state == State.WORKING }
@@ -116,9 +178,10 @@ class Notes private constructor(private val dir: File) {
     }
 
     companion object {
+        private val PARTS = listOf("json", "txt", "tsv", "aac", "media")
         @Volatile private var one: Notes? = null
         fun of(ctx: Context): Notes = one ?: synchronized(this) {
-            one ?: Notes(File(ctx.applicationContext.filesDir, "notes").apply { mkdirs() }).also { it.markInterrupted(); one = it }
+            one ?: Notes(ctx.applicationContext, File(ctx.applicationContext.filesDir, "notes").apply { mkdirs() }).also { it.markInterrupted(); one = it }
         }
 
         /** Search form: no diacritics or tatweel, one alef, one ya, ha for ta marbuta. */

@@ -8,6 +8,8 @@
   --pen: light-dark(#2346e0, #8fa4ff);
   --on-pen: light-dark(#ffffff, #0e1320);
   --marker: light-dark(#ffe04a, #6e5a00);
+  --tint: light-dark(#e4e9fd, #25315c);
+  --glow: light-dark(#fff3b0, #3a3210);
   --bad: light-dark(#b8261f, #ff8078);
   --top: max(env(safe-area-inset-top), var(--safe-area-inset-top, 0px));
   --bottom: max(env(safe-area-inset-bottom), var(--safe-area-inset-bottom, 0px));
@@ -17,6 +19,14 @@
     sans-serif;
   background: var(--page);
   color: var(--ink);
+}
+
+/* As rules, not an inline style: the build turns light-dark() into variables that hang on these. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 * {
@@ -42,14 +52,6 @@ h2,
 h3,
 p {
   margin: 0;
-}
-h1 {
-  font-size: 26px;
-  line-height: 1.4;
-  flex: 1;
-}
-h2 {
-  font-size: 18px;
 }
 h3 {
   font-size: 15px;
@@ -163,66 +165,14 @@ header h1:first-child {
   background: none;
   color: var(--ink);
 }
-.invite {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-top: 12px;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: light-dark(#fff3b0, #3a3210);
-  color: inherit;
-  text-decoration: none;
-  font-size: 14px;
-}
-.invite strong {
-  display: block;
-  font-size: 16px;
-}
 .notes {
   flex: 1;
   overflow-y: auto;
   margin-inline: -16px;
   padding: 8px 16px 16px;
 }
-.note {
-  display: block;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--line);
-  color: inherit;
-  text-decoration: none;
-}
-.note strong {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: start;
-}
-.note p {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  color: var(--soft);
-  font-size: 14px;
-}
-.note b {
-  margin-inline-start: 10px;
-  color: var(--pen);
-}
-.note b.bad {
-  color: var(--bad);
-}
 .empty {
   padding: 18vh 12px 0;
-}
-.empty h2 {
-  width: fit-content;
-  margin-bottom: 12px;
-  font-size: 30px;
-  line-height: 1.5;
-  background: linear-gradient(transparent 55%, var(--marker) 55% 92%, transparent 92%) no-repeat;
 }
 .empty p,
 .none {
@@ -230,15 +180,6 @@ header h1:first-child {
 }
 .none {
   padding-top: 24px;
-}
-.actions {
-  display: flex;
-  gap: 10px;
-  padding-block: 12px;
-}
-.actions > * {
-  flex: 1;
-  padding-inline: 8px;
 }
 
 /* recording */
@@ -391,13 +332,6 @@ progress::-webkit-progress-value {
 .page > * {
   flex: none;
 }
-.page h2:not(:first-child) {
-  margin-top: 20px;
-}
-.page p:not(.lead) {
-  color: var(--soft);
-  font-size: 14px;
-}
 .steps {
   margin: 0;
   padding: 0;
@@ -497,19 +431,6 @@ progress::-webkit-progress-value {
   background: var(--pen);
   color: var(--on-pen);
 }
-.checks label {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 48px;
-  padding-block: 6px;
-  border-bottom: 1px solid var(--line);
-}
-.checks input {
-  width: 22px;
-  height: 22px;
-  accent-color: var(--pen);
-}
 
 .sheet {
   width: 100%;
@@ -530,11 +451,6 @@ progress::-webkit-progress-value {
 }
 .sheet p {
   color: var(--soft);
-}
-.option {
-  min-height: 52px;
-  text-align: start;
-  border-bottom: 1px solid var(--line);
 }
 .toast {
   position: fixed;
@@ -574,14 +490,6 @@ progress::-webkit-progress-value {
 }
 
 /* keyboard options */
-.checks small {
-  display: block;
-  color: var(--soft);
-  font-size: 13px;
-}
-.checks input {
-  flex: none;
-}
 .shortcuts > div {
   display: flex;
   align-items: center;
@@ -613,4 +521,539 @@ progress::-webkit-progress-value {
 [dir="rtl"] textarea:placeholder-shown,
 [dir="rtl"] .shortcut-form input:placeholder-shown {
   direction: rtl;
+}
+
+/* tags, pins, listening */
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+[data-page="home"] .tags {
+  margin-top: 10px;
+}
+[data-page="home"] .tags .chips {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tags .chip {
+  flex: none;
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  max-width: 100%;
+  padding-inline: 12px;
+  border-radius: 18px;
+  background: var(--card);
+  color: var(--soft);
+  font-size: 14px;
+}
+.icon-button[aria-pressed="true"] {
+  color: var(--pen);
+}
+.icon-button[aria-pressed="true"] .icon {
+  fill: currentColor;
+}
+.icon-button:disabled {
+  opacity: 0.25;
+}
+.icon-play {
+  fill: currentColor;
+}
+.lines {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin-top: 8px;
+}
+.lines button {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 10px;
+  font-size: 18px;
+  line-height: 1.8;
+  text-align: start;
+}
+.lines .now {
+  background: var(--marker);
+}
+.player {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline: -8px 0;
+}
+.player input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--pen);
+}
+.player .chip {
+  padding-inline: 12px;
+  font-size: 14px;
+}
+.size {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.muted {
+  padding: 10px 14px;
+  margin-top: 12px;
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--bad);
+}
+
+/* tools, themes, backup */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.stack {
+  display: grid;
+  gap: 12px;
+}
+.shortcuts h3 {
+  padding-top: 10px;
+}
+.field {
+  min-height: 48px;
+}
+
+/* type: 28 for the name of a screen, 17 for headings, 16 for text, 14 for what explains it */
+h1 {
+  flex: 1;
+  font-size: 24px;
+  line-height: 1.4;
+}
+h2 {
+  font-size: 17px;
+}
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 12px;
+}
+/* the app's mark: its name under a marker, as fresh words are while it listens */
+.mark {
+  font-size: 28px;
+}
+.mark span,
+.empty h2 {
+  padding-inline: 4px;
+  background: linear-gradient(transparent 52%, var(--marker) 52% 90%, transparent 90%) no-repeat;
+}
+
+/* home */
+.note {
+  display: flex;
+  gap: 12px;
+  padding: 12px 0;
+  color: inherit;
+  text-decoration: none;
+}
+.note + .note {
+  border-top: 1px solid var(--line);
+}
+.note > i {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 12px;
+  background: var(--tint);
+  color: var(--pen);
+}
+.note.file > i {
+  background: var(--glow);
+  color: var(--ink);
+}
+.note.text > i {
+  background: var(--card);
+  color: var(--soft);
+}
+.note > i .icon {
+  width: 20px;
+}
+.note > div {
+  flex: 1;
+  min-width: 0;
+}
+.note strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+}
+.note p {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--soft);
+  font-size: 14px;
+}
+.note b {
+  display: block;
+  color: var(--pen);
+  font-size: 14px;
+}
+.note b.bad {
+  color: var(--bad);
+}
+.note progress {
+  margin-block: 6px;
+}
+.notes h2 {
+  padding-top: 20px;
+  color: var(--soft);
+  font-size: 14px;
+}
+.notes h2:first-child {
+  padding-top: 8px;
+}
+.notes.inside {
+  flex: none;
+  margin-inline: 0;
+  padding: 0;
+}
+.empty h2 {
+  width: fit-content;
+  margin-bottom: 12px;
+  color: var(--ink);
+  font-size: 28px;
+  line-height: 1.5;
+}
+.invite {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--glow);
+  color: inherit;
+  font-size: 14px;
+  text-decoration: none;
+}
+.invite strong {
+  display: block;
+  font-size: 16px;
+}
+.dock {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: end;
+  justify-items: center;
+  padding-block: 8px 12px;
+  border-top: 1px solid var(--line);
+}
+.dock button {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-width: 96px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.dock i {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--pen);
+}
+.dock .mic i {
+  width: 72px;
+  height: 72px;
+  margin-top: -32px;
+  border: 6px solid var(--marker);
+  border-radius: 50%;
+  background: var(--pen);
+  color: var(--on-pen);
+}
+.dock .mic .icon {
+  width: 30px;
+  height: 30px;
+}
+.dock button:active i {
+  transform: scale(0.94);
+}
+
+/* a note */
+.actions {
+  display: flex;
+  gap: 8px;
+  padding-block: 8px 12px;
+}
+.actions > * {
+  flex: 1;
+  min-height: 48px;
+  padding-inline: 8px;
+}
+.option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  text-align: start;
+}
+.option + .option {
+  border-top: 1px solid var(--line);
+}
+.option.bad {
+  color: var(--bad);
+}
+.tag .icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* settings: groups of lines on one card */
+.page {
+  gap: 8px;
+}
+.page h2 {
+  margin-top: 20px;
+}
+.page > h2:first-child,
+.page > section:first-child h2 {
+  margin-top: 4px;
+}
+.page section h2 {
+  margin-bottom: 8px;
+}
+.page p {
+  color: var(--soft);
+  font-size: 14px;
+}
+.card {
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--card);
+}
+.card > label,
+.row,
+.order > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 16px;
+  color: inherit;
+  text-decoration: none;
+}
+.card > * + * {
+  border-top: 1px solid var(--line);
+}
+.card span {
+  flex: 1;
+  min-width: 0;
+}
+.card label small {
+  display: block;
+  color: var(--soft);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.row small {
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--soft);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row > .icon:first-child {
+  color: var(--pen);
+}
+.row > .icon:last-child {
+  width: 18px;
+  color: var(--soft);
+}
+[dir="rtl"] .icon-next,
+[dir="rtl"] .icon-out {
+  transform: scaleX(-1);
+}
+.row:active,
+.card label:active {
+  background: var(--tint);
+}
+.card :focus-visible {
+  outline-offset: -3px;
+}
+.card input[type="checkbox"],
+.card input[type="radio"] {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--pen);
+}
+.card input[type="color"] {
+  width: 48px;
+  height: 36px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+}
+.order > div {
+  padding-block: 4px;
+}
+.order label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+}
+.choice {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 16px;
+  background: var(--card);
+}
+.choice label {
+  flex: 1;
+  position: relative;
+  min-width: 0;
+}
+.choice input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+}
+.choice span {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding-inline: 4px;
+  border-radius: 12px;
+  text-align: center;
+}
+.choice input:checked + span {
+  background: var(--pen);
+  color: var(--on-pen);
+  font-weight: 600;
+}
+.choice input:focus-visible + span {
+  outline: 3px solid var(--pen);
+  outline-offset: 2px;
+}
+.page .ready {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+  font-size: 16px;
+}
+.ready .icon {
+  padding: 4px;
+  border-radius: 50%;
+  background: var(--pen);
+  color: var(--on-pen);
+}
+.brand {
+  display: grid;
+  gap: 12px;
+  padding-block: 8px 16px;
+}
+.page .brand p {
+  color: var(--ink);
+  font-size: 16px;
+}
+.credits {
+  margin: 0;
+  padding: 0;
+  font-size: 14px;
+  list-style: none;
+}
+.credits li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 4px;
+}
+.credits small {
+  flex: none;
+  color: var(--soft);
+  font-size: 14px;
+}
+
+/* choosing files */
+.picker {
+  display: grid;
+  gap: 16px;
+  padding: 24px 16px 16px;
+  border-radius: 24px;
+  background: var(--card);
+}
+.picker > p {
+  text-align: center;
+}
+.art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 72px;
+}
+.art i {
+  width: 6px;
+  border-radius: 3px;
+  background: var(--pen);
+}
+.art p {
+  display: grid;
+  gap: 10px;
+  width: 104px;
+  margin-inline-start: 18px;
+}
+.art u {
+  height: 12px;
+  border-radius: 3px;
+  background: var(--marker);
+}
+.art u:last-child {
+  width: 60%;
+}
+.tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 16px;
+}
+.tip strong {
+  display: block;
+  color: var(--ink);
+}
+.tip .icon {
+  margin-top: 2px;
+  color: var(--pen);
+}
+.record {
+  padding-top: 0;
+}
+.icon-more {
+  stroke-width: 3.5;
+}
+.try:focus-visible {
+  outline-offset: -3px;
 }

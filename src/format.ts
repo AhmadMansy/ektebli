@@ -24,6 +24,24 @@ export function when(time: number, now = Date.now()): string {
   });
 }
 
+export const time = (at: number): string =>
+  new Date(at).toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit" });
+
+/** Headings of the list: today, yesterday, the weekday, then the month. */
+export function day(at: number, now = Date.now()): string {
+  const d = new Date(at);
+  const midnight = (x: number) => new Date(x).setHours(0, 0, 0, 0);
+  const ago = Math.round((midnight(now) - midnight(at)) / 864e5);
+  if (ago <= 0) return t("today");
+  if (ago === 1) return t("yesterday");
+  if (ago < 7) return d.toLocaleDateString(locale(), { weekday: "long" });
+  const sameYear = d.getFullYear() === new Date(now).getFullYear();
+  return d.toLocaleDateString(locale(), {
+    month: "long",
+    ...(sameYear ? {} : { year: "numeric" }),
+  });
+}
+
 /** The title, or for untitled notes the first few words. */
 export function heading(n: NoteMeta): string {
   if (n.title) return n.title;

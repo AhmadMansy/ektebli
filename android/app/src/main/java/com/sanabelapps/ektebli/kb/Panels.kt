@@ -63,8 +63,10 @@ class Parts(val ctx: Context, val skin: Skin, private val tick: (View) -> Unit) 
 
 /** The bar over the keys: suggestions while writing, the tools otherwise. */
 @SuppressLint("ViewConstructor")
-class Strip(private val p: Parts, hide: () -> Unit, tools: List<Triple<Int, Int, () -> Unit>>, private val pick: (Item) -> Unit, private val hold: (Item) -> Unit) : LinearLayout(p.ctx) {
-    enum class Kind { WORD, LITERAL, PHRASE, REPAIR, CLIP, UNHIDE }
+class Strip(private val p: Parts, hide: () -> Unit, tools: List<Tool>, private val pick: (Item) -> Unit, private val hold: (Item) -> Unit) : LinearLayout(p.ctx) {
+    enum class Kind { WORD, LITERAL, PHRASE, REPAIR, CLIP, UNHIDE, SUM, RESTORE }
+    /** A button of the bar. [held] and [let]: what holding it does, and letting go after that. */
+    class Tool(val image: Int, val say: Int, val run: () -> Unit, val held: (() -> Unit)? = null, val let: () -> Unit = {})
     /** [strong]: what the space bar will write, or the likeliest. [over]: the text it replaces, when that is not the last word. */
     class Item(val text: String, val kind: Kind = Kind.WORD, val strong: Boolean = false, val over: String? = null)
 
@@ -82,8 +84,10 @@ class Strip(private val p: Parts, hide: () -> Unit, tools: List<Triple<Int, Int,
         addView(p.icon(R.drawable.ic_hide, R.string.hide, tap = hide).apply { if (p.skin.classic) imageTintList = ColorStateList.valueOf(p.skin.soft) }, LayoutParams(p.dp(50), -1))
         addView(toggle, LayoutParams(p.dp(40), -1))
         val holder = FrameLayout(p.ctx)
-        for ((image, say, run) in tools) toolRow.addView(p.icon(image, say) { forced = false; update(); run() }
-            .apply { if (p.skin.classic) imageTintList = ColorStateList.valueOf(p.skin.soft) }, LayoutParams(0, -1, 1f))
+        for (t in tools) toolRow.addView(p.icon(t.image, t.say) { forced = false; update(); t.run() }.apply {
+            if (p.skin.classic) imageTintList = ColorStateList.valueOf(p.skin.soft)
+            if (t.held != null) holding(this, t)
+        }, LayoutParams(0, -1, 1f))
         holder.addView(toolRow, FrameLayout.LayoutParams(-1, -1))
         holder.addView(words, FrameLayout.LayoutParams(-1, -1))
         holder.addView(filled, FrameLayout.LayoutParams(-1, -1))
@@ -91,13 +95,23 @@ class Strip(private val p: Parts, hide: () -> Unit, tools: List<Triple<Int, Int,
         update()
     }
 
+    @SuppressLint("ClickableViewAccessibility") // a click does the same, without holding
+    private fun holding(v: View, t: Tool) {
+        var down = false
+        v.setOnLongClickListener { p.feel(v); down = true; forced = false; update(); t.held!!(); true }
+        v.setOnTouchListener { _, e ->
+            if (down && (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL)) { down = false; t.let() }
+            false
+        }
+    }
+
     fun show(next: List<Item>) {
         if (next.isEmpty() && items.isEmpty()) return
         items = next
         words.removeAllViews()
         for (i in next) words.addView(TextView(p.ctx).apply {
-            text = if (i.kind == Kind.LITERAL) "“${i.text}”" else if (i.kind == Kind.UNHIDE) p.ctx.getString(R.string.hidden_word, i.text) else i.text.replace('\n', ' ')
-            textSize = if (i.kind == Kind.WORD || i.kind == Kind.LITERAL) 17f else 14f
+            text = if (i.kind == Kind.LITERAL) "“${i.text}”" else if (i.kind == Kind.UNHIDE) p.ctx.getString(R.string.hidden_word, i.text) else if (i.kind == Kind.SUM) "= ${i.text}" else if (i.kind == Kind.RESTORE) "↶ ${i.text.trim().replace('\n', ' ').take(60)}" else i.text.replace('\n', ' ')
+            textSize = if (i.kind == Kind.WORD || i.kind == Kind.LITERAL || i.kind == Kind.SUM) 17f else 14f
             typeface = if (i.strong) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             setTextColor(if (i.strong) p.skin.pen else p.skin.ink)
             gravity = Gravity.CENTER
@@ -105,6 +119,7 @@ class Strip(private val p: Parts, hide: () -> Unit, tools: List<Triple<Int, Int,
             ellipsize = TextUtils.TruncateAt.END
             setPadding(p.dp(6), 0, p.dp(6), 0)
             background = p.skin.surface(0)
+            if (i.kind == Kind.RESTORE) contentDescription = p.ctx.getString(R.string.undo).let { u -> if (i.text == u) u else "${p.ctx.getString(R.string.bring_back)}: ${i.text.take(100)}" }
             if (i.kind == Kind.CLIP) contentDescription = "${p.ctx.getString(R.string.paste)}: ${i.text.take(100)}"
             setOnClickListener { pick(i) }
             setOnLongClickListener { hold(i); true }
@@ -119,14 +134,14 @@ class Strip(private val p: Parts, hide: () -> Unit, tools: List<Triple<Int, Int,
         update()
     }
 
-    /** The search for an emoji, over the whole bar; null closes it. */
-    fun find(query: String?, found: List<String> = emptyList(), write: (String) -> Unit = {}, close: () -> Unit = {}) {
+    /** A search over the whole bar, for an emoji or ([wide]) a copied text; null closes it. */
+    fun find(query: String?, found: List<String> = emptyList(), wide: Boolean = false, write: (String) -> Unit = {}, close: () -> Unit = {}) {
         finder?.let(::removeView)
         for (i in 0 until childCount) getChildAt(i).visibility = if (query == null) VISIBLE else GONE
         finder = if (query == null) null else p.row().apply {
             addView(p.icon(R.drawable.ic_close, R.string.close, tap = close), LayoutParams(p.dp(40), -1))
             addView(TextView(p.ctx).apply {
-                text = query.ifEmpty { p.ctx.getString(R.string.find_emoji) }
+                text = query.ifEmpty { p.ctx.getString(if (wide) R.string.find_clip else R.string.find_emoji) }
                 textSize = 15f
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.START
@@ -135,7 +150,8 @@ class Strip(private val p: Parts, hide: () -> Unit, tools: List<Triple<Int, Int,
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             }, LayoutParams(p.dp(if (query.isEmpty()) 200 else 110), -1))
             val row = p.row()
-            for (e in found) row.addView(p.button(e, 0) { write(e) }.apply { textSize = 24f; setPadding(0, 0, 0, 0) }, LayoutParams(p.dp(44), -1))
+            for (e in found) if (wide) row.addView(p.button(e.trim().replace('\n', ' ').take(60)) { write(e) }.apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; maxWidth = p.dp(170) }, LayoutParams(-2, p.dp(32)).apply { setMargins(p.dp(2), 0, p.dp(2), 0) })
+            else row.addView(p.button(e, 0) { write(e) }.apply { textSize = 24f; setPadding(0, 0, 0, 0) }, LayoutParams(p.dp(44), -1))
             if (found.isEmpty() && query.isNotEmpty()) row.addView(p.note(R.string.nothing_found).apply { setPadding(p.dp(8), 0, p.dp(8), 0) }, LayoutParams(-2, -1))
             addView(HorizontalScrollView(p.ctx).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; addView(row, FrameLayout.LayoutParams(-2, -1)) }, LayoutParams(0, -1, 1f))
         }.also { addView(it, LayoutParams(-1, -1)) }
@@ -159,7 +175,7 @@ object Panels {
     /** Keys that every panel needs to get back to writing. */
     private fun foot(p: Parts, keys: List<View>) = p.row().apply { for (k in keys) addView(k, p.even()) }
 
-    fun clips(p: Parts, clips: Clips, on: Boolean, abc: String, write: (String) -> Unit, back: () -> Unit): View {
+    fun clips(p: Parts, clips: Clips, on: Boolean, abc: String, write: (String) -> Unit, find: () -> Unit, back: () -> Unit): View {
         val list = p.column()
         val root = p.column()
         fun fill() {
@@ -197,11 +213,18 @@ object Panels {
                     .apply { if (c.pinned) imageTintList = ColorStateList.valueOf(p.skin.pen) }, LinearLayout.LayoutParams(p.dp(44), p.dp(48)))
                 row.addView(p.icon(R.drawable.ic_close, R.string.delete) { clips.remove(c.text); fill() }, LinearLayout.LayoutParams(p.dp(44), p.dp(48)))
                 list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, p.dp(1)) })
+                // the code, link or number inside it, without the rest
+                val picks = Picks.of(c.text)
+                if (picks.isNotEmpty()) list.addView(HorizontalScrollView(p.ctx).apply {
+                    isHorizontalScrollBarEnabled = false
+                    addView(p.row().apply { for (x in picks) addView(p.button(x) { write(x) }.apply { textSize = 13f; maxLines = 1; maxWidth = p.dp(220); ellipsize = TextUtils.TruncateAt.END; setPadding(p.dp(12), 0, p.dp(12), 0) },
+                        LinearLayout.LayoutParams(-2, p.dp(34)).apply { setMargins(p.dp(6), p.dp(3), 0, p.dp(5)) }) })
+                }, LinearLayout.LayoutParams(-1, -2))
             }
         }
         fill()
         root.addView(ScrollView(p.ctx).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(foot(p, listOf(p.button(abc) { back() }, p.button(p.ctx.getString(R.string.clear_clips)) { clips.clear(); fill() })), LinearLayout.LayoutParams(-1, p.dp(46)))
+        root.addView(foot(p, listOf(p.button(abc) { back() }, p.icon(R.drawable.ic_search, R.string.find_clip, p.skin.key, find), p.button(p.ctx.getString(R.string.clear_clips)) { clips.clear(); fill() })), LinearLayout.LayoutParams(-1, p.dp(46)))
         return root
     }
 
@@ -276,7 +299,7 @@ object Panels {
 
     /** The rest of the tools, with their names. */
     fun menu(p: Parts, entries: List<Triple<Int, String, () -> Unit>>): View = p.column().apply {
-        for (three in entries.chunked(3)) {
+        for (three in entries.chunked(if (entries.size > 9) 4 else 3)) {
             val row = p.row()
             for ((image, name, run) in three) row.addView(p.column().apply {
                 gravity = Gravity.CENTER
@@ -293,22 +316,68 @@ object Panels {
         fun s(id: Int) = p.ctx.getString(id)
         val on = if (p.skin.dark) p.skin.marker else 0xFFFFE04A.toInt()
         fun set(f: () -> Unit) = { f(); changed() }
-        val theme = when (prefs.theme) { "classic" -> R.string.theme_classic; "light" -> R.string.theme_light; "dark" -> R.string.theme_dark; "black" -> R.string.theme_black; else -> R.string.theme_auto }
+        fun step(label: Int, value: String, less: () -> Unit, more: () -> Unit) = listOf(
+            p.button("−", tap = set(less)).apply { textSize = 20f; contentDescription = "${s(label)} −" }, p.button("${s(label)} $value", 0) {}, p.button("+", tap = set(more)).apply { textSize = 20f; contentDescription = "${s(label)} +" })
+        val theme = when (prefs.theme) { "own" -> R.string.theme_own; "photo" -> R.string.theme_photo; "classic" -> R.string.theme_classic; "light" -> R.string.theme_light; "dark" -> R.string.theme_dark; "black" -> R.string.theme_black; else -> R.string.theme_auto }
         val rows = listOf(
-            listOf(
-                p.button(s(R.string.shorter), tap = set { prefs.height -= 5 }),
-                p.button("${prefs.height}%", 0) {},
-                p.button(s(R.string.taller), tap = set { prefs.height += 5 }),
-            ),
+            step(R.string.key_height, "${prefs.height}%", { prefs.height -= 5 }, { prefs.height += 5 }),
+            step(R.string.letter_size, "${prefs.letters}%", { prefs.letters -= 10 }, { prefs.letters += 10 }) + step(R.string.key_gap, "${prefs.gap}", { prefs.gap -= 1 }, { prefs.gap += 1 }),
             listOf(-1 to R.string.left_hand, 0 to R.string.full_width, 1 to R.string.right_hand).map { (h, t) ->
                 p.button(s(t), if (prefs.hand == h) on else p.skin.key, set { prefs.hand = h })
             },
             listOf(
                 p.button(s(R.string.number_row), if (prefs.on("numberRow")) on else p.skin.key, set { prefs.set("numberRow", !prefs.on("numberRow")) }),
-                p.button("${s(R.string.theme)}: ${s(theme)}", tap = set { prefs.theme = Prefs.THEMES[(Prefs.THEMES.indexOf(prefs.theme) + 1) % Prefs.THEMES.size] }),
+                p.button("${s(R.string.theme)}: ${s(theme)}", tap = set { Prefs.THEMES.filter { it != "photo" || Prefs.photo(p.ctx).exists() }.let { all -> prefs.theme = all[(all.indexOf(prefs.theme) + 1) % all.size] } }),
             ),
             listOf(p.button(abc) { back() }),
         )
         return p.column().apply { for (r in rows) addView(foot(p, r), LinearLayout.LayoutParams(-1, 0, 1f)) }
+    }
+
+    /** Ready messages, by folder. */
+    fun phrases(p: Parts, folders: List<Pair<String, List<String>>>, abc: String, write: (String) -> Unit, edit: () -> Unit, back: () -> Unit): View {
+        val root = p.column()
+        val list = p.column()
+        val tabs = p.row()
+        fun open(at: Int) {
+            for (i in 0 until tabs.childCount) tabs.getChildAt(i).background = p.skin.surface(if (i == at) p.skin.key else 0)
+            list.removeAllViews()
+            for (t in folders[at].second) list.addView(TextView(p.ctx).apply {
+                text = t
+                textSize = 15f
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                setTextColor(p.skin.ink)
+                textDirection = View.TEXT_DIRECTION_FIRST_STRONG
+                setPadding(p.dp(12), p.dp(10), p.dp(12), p.dp(10))
+                background = p.skin.surface(p.skin.key)
+                setOnClickListener { p.feel(it); write(t) }
+            }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(p.dp(4), p.dp(2), p.dp(4), p.dp(2)) })
+        }
+        if (folders.isEmpty()) list.addView(p.note(R.string.phrases_empty))
+        else {
+            folders.forEachIndexed { i, f -> tabs.addView(p.button(f.first, 0) { open(i) }.apply { maxLines = 1; setPadding(p.dp(16), 0, p.dp(16), 0) }, LinearLayout.LayoutParams(-2, -1)) }
+            if (folders.size > 1) root.addView(HorizontalScrollView(p.ctx).apply { isHorizontalScrollBarEnabled = false; addView(tabs, FrameLayout.LayoutParams(-2, -1)) }, LinearLayout.LayoutParams(-1, p.dp(40)))
+            open(0)
+        }
+        root.addView(ScrollView(p.ctx).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(foot(p, listOf(p.button(abc) { back() }, p.button(p.ctx.getString(R.string.edit_phrases)) { edit() })), LinearLayout.LayoutParams(-1, p.dp(46)))
+        return root
+    }
+
+    /** Changes to the selected text, or to all of it. */
+    fun text(p: Parts, abc: String, entries: List<Pair<Int, () -> Unit>>, back: () -> Unit): Pair<View, TextView> {
+        val say = TextView(p.ctx).apply {
+            setText(R.string.text_hint)
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(p.skin.soft)
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        val root = p.column()
+        root.addView(say, LinearLayout.LayoutParams(-1, p.dp(28)))
+        for (two in entries.chunked(2)) root.addView(foot(p, two.map { (name, run) -> p.button(p.ctx.getString(name), tap = run) }), LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(foot(p, listOf(p.button(abc) { back() })), LinearLayout.LayoutParams(-1, 0, 1f))
+        return root to say
     }
 }

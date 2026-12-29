@@ -5,6 +5,8 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -37,65 +39,164 @@ import kotlin.concurrent.thread
 class EktebliPlugin : Plugin() {
     private val notes get() = Notes.of(context)
     private val prefs get() = Prefs(context)
+    private val player by lazy { Player(context) }
 
     // "shared" and "setup" can come before the page listens
     override fun load() { Bus.sink = { e, d -> notifyListeners(e, d, e == "shared" || e == "setup") } }
 
-    override fun handleOnDestroy() { Bus.sink = null }
+    override fun handleOnDestroy() { Bus.sink = null; player.stop() }
 
     private fun meta(n: Notes.Note) = JSObject().put("id", n.id).put("kind", n.kind).put("title", n.title).put("lang", n.lang)
         .put("state", n.state.name).put("created", n.created).put("seconds", n.seconds).put("error", n.error)
+        .put("pinned", n.pinned).put("tags", JSArray(n.tags))
 
     @PluginMethod
     fun list(call: PluginCall) {
         val a = JSArray()
-        for (n in notes.list(call.getString("query").orEmpty())) a.put(meta(n).put("preview", notes.preview(n.id)))
-        call.resolve(JSObject().put("notes", a))
+        for (n in notes.list(call.getString("query").orEmpty(), call.getString("tag").orEmpty())) a.put(meta(n).put("preview", notes.preview(n.id)))
+        call.resolve(JSObject().put("notes", a).put("tags", JSArray(notes.list().flatMap { it.tags }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key })))
     }
 
     @PluginMethod
     fun get(call: PluginCall) {
         val n = notes.get(call.getString("id")!!) ?: return call.reject("gone")
-        call.resolve(meta(n).put("text", notes.text(n.id)).put("subtitles", notes.hasSubtitles(n.id)))
+        call.resolve(meta(n).put("text", notes.text(n.id)).put("subtitles", notes.hasSubtitles(n.id))
+            .put("sound", notes.sound(n.id) != null).put("soundSize", notes.soundSize(n.id)))
     }
 
     @PluginMethod
     fun save(call: PluginCall) {
         val id = call.getString("id") ?: notes.create("text", "", prefs.lang, Notes.State.DONE).id
         call.getString("text")?.let { notes.setText(id, it) }
-        notes.update(id) { it.copy(title = call.getString("title") ?: it.title, updated = System.currentTimeMillis()) }
+        val write = call.getString("title") != null || call.getString("text") != null
+        notes.update(id) { it.copy(title = call.getString("title") ?: it.title, pinned = call.getBoolean("pinned") ?: it.pinned,
+            tags = call.getArray("tags")?.toList<String>()?.map(String::trim)?.filter(String::isNotEmpty)?.distinct() ?: it.tags, updated = if (write) System.currentTimeMillis() else it.updated) }
         call.resolve(JSObject().put("id", id))
     }
 
     @PluginMethod
     fun remove(call: PluginCall) {
         val id = call.getString("id")!!
+        // for good at once when nothing is in it, else after a minute: until then "undo" brings it back
+        val now = notes.preview(id).isBlank() && notes.get(id)?.title.isNullOrBlank()
         TranscribeService.cancel(id)
-        notes.delete(id)
+        activity.runOnUiThread { player.stop() }
+        if (now) notes.delete(id) else notes.update(id) { it.copy(deleted = System.currentTimeMillis()) }
         call.resolve()
     }
 
-    /** format: "text" (into a chat), "txt" or "srt" (a file). */
+    @PluginMethod
+    fun restore(call: PluginCall) { notes.update(call.getString("id")!!) { it.copy(deleted = 0) }; call.resolve() }
+
+    @PluginMethod
+    fun look(call: PluginCall) {
+        prefs.look = call.getString("theme") ?: "auto"
+        activity.runOnUiThread { (activity as MainActivity).night(); call.resolve() }
+    }
+
+    // ---- listening
+
+    @PluginMethod
+    fun pieces(call: PluginCall) {
+        val a = JSArray()
+        for (l in notes.pieces(call.getString("id")!!)) l.split('\t', limit = 3).let { if (it.size == 3 && it[2].isNotBlank()) a.put(JSArray().put(it[0].toDouble()).put(it[1].toDouble()).put(it[2])) }
+        call.resolve(JSObject().put("pieces", a))
+    }
+
+    @PluginMethod
+    fun play(call: PluginCall) = activity.runOnUiThread {
+        try { player.play(call.getString("id")!!, call.getDouble("at")); call.resolve() } catch (e: Exception) { player.stop(); call.reject("no-sound") }
+    }
+
+    @PluginMethod
+    fun pause(call: PluginCall) { activity.runOnUiThread { if (call.getBoolean("stop", false) == true) player.stop() else player.pause(); call.resolve() } }
+
+    @PluginMethod
+    fun dropSound(call: PluginCall) { activity.runOnUiThread(player::stop); notes.dropSound(call.getString("id")!!); call.resolve() }
+
+    // ---- backup
+
+    @PluginMethod
+    fun backup(call: PluginCall) = open(call, Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").putExtra(Intent.EXTRA_TITLE, "ektebli-${java.time.LocalDate.now()}.zip"), "backupTo")
+
+    @PluginMethod
+    fun restoreBackup(call: PluginCall) = open(call, Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")), "backupFrom")
+
+    /** A picture to lie behind the keys. */
+    @PluginMethod
+    fun pickPhoto(call: PluginCall) = open(call, Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*"), "photoPicked")
+
+    private fun open(call: PluginCall, i: Intent, back: String) {
+        try { startActivityForResult(call, i.addCategory(Intent.CATEGORY_OPENABLE), back) } catch (e: ActivityNotFoundException) { call.reject("no-picker") }
+    }
+
+    /** Runs [work] with the chosen file, off the main thread; no file: nothing was done. */
+    private fun chosen(call: PluginCall?, r: ActivityResult, work: (Uri) -> JSObject) {
+        if (call == null) return
+        val uri = r.data?.data?.takeIf { r.resultCode == Activity.RESULT_OK } ?: return call.resolve(JSObject().put("done", false))
+        thread { try { call.resolve(work(uri).put("done", true)) } catch (e: Exception) { android.util.Log.e("Ektebli", "file", e); call.reject("failed") } }
+    }
+
+    @ActivityCallback
+    private fun backupTo(call: PluginCall?, r: ActivityResult) = chosen(call, r) { u ->
+        try { Backup.write(context, context.contentResolver.openOutputStream(u, "wt")!!) } catch (e: Exception) {
+            runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, u) } // half a backup is worse than none
+            throw e
+        }
+        JSObject()
+    }
+
+    @ActivityCallback
+    private fun backupFrom(call: PluginCall?, r: ActivityResult) = chosen(call, r) { u -> JSObject().put("notes", Backup.read(context, context.contentResolver.openInputStream(u)!!)) }
+
+    @ActivityCallback
+    private fun photoPicked(call: PluginCall?, r: ActivityResult) = chosen(call, r) { u ->
+        val read = { o: BitmapFactory.Options -> context.contentResolver.openInputStream(u)!!.use { BitmapFactory.decodeStream(it, null, o) } }
+        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { read(it) }
+        val o = BitmapFactory.Options().apply { inSampleSize = Integer.highestOneBit((minOf(size.outWidth, size.outHeight) / 1000).coerceAtLeast(1)) }
+        val b = read(o) ?: throw java.io.IOException("not a picture")
+        Prefs.photo(context).apply { parentFile?.mkdirs() }.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+        prefs.photo = System.currentTimeMillis()
+        prefs.theme = "photo"
+        JSObject()
+    }
+
+    /** Android has no public way in to this page; most phones have it under this name. */
+    @PluginMethod
+    fun spellSettings(call: PluginCall) {
+        try { activity.startActivity(Intent().setClassName("com.android.settings", "com.android.settings.Settings\$SpellCheckersSettingsActivity")) }
+        catch (e: Exception) { activity.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
+        call.resolve()
+    }
+
+    /** format: "text" (into a chat), or a file: "txt", "docx", "pdf", "srt", "vtt" or "sound". */
     @PluginMethod
     fun share(call: PluginCall) {
+        thread { try { send(call) } catch (e: Exception) { android.util.Log.e("Ektebli", "share", e); call.reject("failed") } } // a book takes a while
+    }
+
+    private fun send(call: PluginCall) {
         val n = notes.get(call.getString("id")!!) ?: return call.reject("gone")
         val format = call.getString("format", "text")!!
-        val text = if (format == "srt") notes.srt(n.id) else listOf(n.title, notes.text(n.id)).filter { it.isNotBlank() }.joinToString("\n\n")
+        val body = when (format) { "srt" -> notes.srt(n.id); "vtt" -> notes.vtt(n.id); else -> notes.text(n.id) }
+        val title = if (format == "srt" || format == "vtt") "" else n.title
+        val text = listOf(title, body).filter { it.isNotBlank() }.joinToString("\n\n")
         val send = Intent(Intent.ACTION_SEND).setType("text/plain")
         // Android refuses intents near 1 MB: a book always goes as a file
         if (format == "text" && text.length < 60_000) {
             send.putExtra(Intent.EXTRA_TEXT, text)
         } else {
-            val ext = if (format == "srt") "srt" else "txt"
+            val sound = notes.recorded(n.id).takeIf { format == "sound" }
+            val ext = if (sound != null) "aac" else if (format == "text") "txt" else format
+            send.type = TYPES[ext] ?: "text/plain"
             val name = n.title.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ").trim().take(60).ifEmpty { "ektebli-${n.id}" }
             val dir = File(context.cacheDir, "share").apply { deleteRecursively(); mkdirs() }
-            val file = File(dir, "$name.$ext").apply { writeText(text) }
+            val file = File(dir, "$name.$ext").also { if (sound != null) sound.copyTo(it) else Export.write(ext, title, body, it) }
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
             send.putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             send.clipData = ClipData.newRawUri(null, uri)
         }
-        activity.startActivity(Intent.createChooser(send, null))
-        call.resolve()
+        activity.runOnUiThread { activity.startActivity(Intent.createChooser(send, null)); call.resolve() }
     }
 
     @PluginMethod
@@ -103,7 +204,8 @@ class EktebliPlugin : Plugin() {
         if (getPermissionState("mic") != PermissionState.GRANTED) return requestPermissionForAlias("mic", call, "micAnswer")
         val lang = call.getString("lang") ?: prefs.lang
         prefs.lang = lang
-        context.startForegroundService(Intent(context, RecordService::class.java).putExtra("lang", lang))
+        context.startForegroundService(Intent(context, RecordService::class.java).putExtra("lang", lang).putExtra("id", call.getString("id")))
+        activity.runOnUiThread(player::stop) // or it would hear itself
         call.resolve()
     }
 
@@ -199,7 +301,10 @@ class EktebliPlugin : Plugin() {
                 rows.put(JSArray().apply { for (k in row) put(JSArray().put(if (k.act == null) k.label else "").put(k.weight.toDouble()).put(if (k.act == null) 0 else if (k.act == Act.GAP) 2 else 1)) })
             layouts.put(JSObject().put("id", id).put("rows", rows))
         }
-        call.resolve(JSObject().put("switches", switches).put("shortcuts", shortcuts).put("theme", prefs.theme).put("arabic", prefs.arabic).put("arabicLayouts", layouts)
+        val phrases = JSArray()
+        for ((name, items) in prefs.phrases) phrases.put(JSObject().put("name", name).put("items", JSArray(items)))
+        call.resolve(JSObject().put("phrases", phrases).put("names", JSArray(prefs.names)).put("tools", JSArray(prefs.tools)).put("allTools", JSArray(Prefs.TOOLS)).put("mostTools", Prefs.MOST_TOOLS)
+            .put("colors", JSArray(prefs.colors.map { "#%06x".format(it and 0xFFFFFF) })).put("photo", Prefs.photo(context).exists()).put("switches", switches).put("shortcuts", shortcuts).put("theme", prefs.theme).put("arabic", prefs.arabic).put("arabicLayouts", layouts)
             .put("keep", prefs.keep).put("hidden", JSArray(prefs.hidden)))
     }
 
@@ -210,6 +315,10 @@ class EktebliPlugin : Plugin() {
         call.getString("theme")?.let { prefs.theme = it }
         call.getString("arabic")?.let { prefs.arabic = it }
         call.getString("keep")?.let { prefs.keep = it }
+        call.getArray("names")?.let { prefs.names = it.toList<String>() }
+        call.getArray("tools")?.let { prefs.tools = it.toList<String>() }
+        call.getArray("colors")?.let { a -> prefs.colors = a.toList<String>().map { it.removePrefix("#").toInt(16) or (0xFF shl 24) } }
+        call.getArray("phrases")?.let { a -> prefs.phrases = List(a.length()) { i -> a.getJSONObject(i).let { o -> o.getString("name") to o.getJSONArray("items").let { t -> List(t.length(), t::getString) } } } }
         call.getArray("hidden")?.let { prefs.hidden = it.toList<String>().toSet() }
         call.resolve()
     }
@@ -217,6 +326,7 @@ class EktebliPlugin : Plugin() {
     @PluginMethod
     fun forgetWords(call: PluginCall) {
         File(context.filesDir, "keyboard/words.tsv").delete()
+        File(context.filesDir, "keyboard/thumb.tsv").delete()
         prefs.forget = true
         call.resolve()
     }
@@ -234,5 +344,9 @@ class EktebliPlugin : Plugin() {
     fun chooseKeyboard(call: PluginCall) {
         activity.runOnUiThread { context.getSystemService(InputMethodManager::class.java).showInputMethodPicker() }
         call.resolve()
+    }
+
+    private companion object {
+        val TYPES = mapOf("docx" to "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "pdf" to "application/pdf", "srt" to "application/x-subrip", "vtt" to "text/vtt", "aac" to "audio/aac")
     }
 }

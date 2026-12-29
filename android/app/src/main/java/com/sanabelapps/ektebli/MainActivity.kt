@@ -1,8 +1,10 @@
 package com.sanabelapps.ektebli
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.IntentCompat
 import com.getcapacitor.BridgeActivity
 import com.getcapacitor.JSObject
@@ -13,10 +15,26 @@ class MainActivity : BridgeActivity() {
 
     override fun onCreate(state: Bundle?) {
         registerPlugin(EktebliPlugin::class.java)
+        night()
         super.onCreate(state) // Capacitor calls onNewIntent in here with the launch intent, also when restoring
         created = true
+        paint()
         val again = state != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (!again) shared(intent)
+    }
+
+    /** The chosen theme for what Android draws around the page: the strips behind the system's bars. */
+    fun night() = AppCompatDelegate.setDefaultNightMode(when (Prefs(this).look) {
+        "light" -> AppCompatDelegate.MODE_NIGHT_NO
+        "dark" -> AppCompatDelegate.MODE_NIGHT_YES
+        else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+    })
+    /** Under the page until it is drawn. */
+    private fun paint() = bridge.webView.setBackgroundColor(getColor(R.color.page))
+
+    override fun onConfigurationChanged(config: Configuration) {
+        super.onConfigurationChanged(config)
+        paint()
     }
 
     override fun onNewIntent(intent: Intent) {

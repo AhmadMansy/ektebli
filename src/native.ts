@@ -13,11 +13,17 @@ export interface NoteMeta {
   seconds: number;
   error?: "no-audio" | "no-speech" | "unreadable";
   preview?: string;
+  pinned: boolean;
+  tags: string[];
 }
 
 export interface Note extends NoteMeta {
   text: string;
   subtitles: boolean;
+  /** There is a recording to listen to. */
+  sound: boolean;
+  /** Bytes it takes in our storage; 0 for a file that stays where it was. */
+  soundSize: number;
 }
 
 export interface Status {
@@ -46,10 +52,34 @@ export type KeyboardSwitch =
   | "sound"
   | "cursor"
   | "mixed"
-  | "commands";
+  | "commands"
+  | "keys"
+  | "thumb"
+  | "fillers"
+  | "audio";
+
+/** Buttons of the bar above the keys; as in Prefs.TOOLS. */
+export type Tool =
+  | "emoji"
+  | "numpad"
+  | "control"
+  | "clips"
+  | "voice"
+  | "phrases"
+  | "text"
+  | "size"
+  | "language"
+  | "float"
+  | "undo"
+  | "menu";
+
+export interface Phrases {
+  name: string;
+  items: string[];
+}
 
 export type ArabicOrder =
-  "ektebli" | "windows" | "asus" | "tablet" | "wide" | "android" | "invented";
+  "ektebli" | "windows" | "asus" | "android" | "iphone" | "wide" | "invented";
 /** Label, width, and 0: writes its label, 1: does something else, 2: empty space. */
 export type LayoutKey = [string, number, 0 | 1 | 2];
 
@@ -64,14 +94,30 @@ export interface KeyboardOptions {
   keep: "hour" | "day" | "always";
   /** Words never to suggest. */
   hidden: string[];
-  theme: "classic" | "auto" | "light" | "dark" | "black";
+  theme: "classic" | "auto" | "light" | "dark" | "black" | "own" | "photo";
+  /** For the "own" theme: the board and the accent, as #rrggbb. */
+  colors: string[];
+  /** A picture was chosen for the "photo" theme. */
+  photo: boolean;
+  /** In order; "menu" is always last. */
+  tools: Tool[];
+  allTools: Tool[];
+  mostTools: number;
+  phrases: Phrases[];
+  /** Names and terms speech recognition should get right. */
+  names: string[];
 }
+
+export type ShareFormat = "text" | "txt" | "docx" | "pdf" | "srt" | "vtt" | "sound";
 
 export interface Events {
   /** Loudness 0..1 while recording. */
   level: { level: number };
   live: { id: string; commit: string; partial: string };
-  recorded: { id: string; empty: boolean; error?: string };
+  recorded: { id: string; empty: boolean; kept?: boolean; error?: string };
+  /** Android gives the sound to another app while we record. */
+  muted: { muted: boolean };
+  playing: { id: string; playing: boolean; at: number; length: number };
   job: { id: string; state: NoteState; append?: string; progress: number };
   /** A file came from another app's share sheet; no id: it could not be opened. */
   shared: { id?: string };
@@ -80,17 +126,38 @@ export interface Events {
 
 /** android/app/src/main/java/com/sanabelapps/ektebli/EktebliPlugin.kt */
 export interface EktebliPlugin {
-  list(o: { query: string }): Promise<{ notes: NoteMeta[] }>;
+  list(o: { query: string; tag?: string }): Promise<{ notes: NoteMeta[]; tags: string[] }>;
   get(o: { id: string }): Promise<Note>;
-  save(o: { id?: string; title?: string; text?: string }): Promise<{ id: string }>;
+  save(o: {
+    id?: string;
+    title?: string;
+    text?: string;
+    pinned?: boolean;
+    tags?: string[];
+  }): Promise<{ id: string }>;
+  /** Can be undone with restore for a minute. */
   remove(o: { id: string }): Promise<void>;
-  share(o: { id: string; format: "text" | "txt" | "srt" }): Promise<void>;
-  record(o: { lang: string }): Promise<void>;
+  restore(o: { id: string }): Promise<void>;
+  /** Start, end (seconds) and text of each piece. */
+  pieces(o: { id: string }): Promise<{ pieces: [number, number, string][] }>;
+  play(o: { id: string; at?: number }): Promise<void>;
+  pause(o: { stop?: boolean }): Promise<void>;
+  dropSound(o: { id: string }): Promise<void>;
+  /** done: false when no file was chosen. */
+  backup(): Promise<{ done: boolean }>;
+  restoreBackup(): Promise<{ done: boolean; notes?: number }>;
+  pickPhoto(): Promise<{ done: boolean }>;
+  spellSettings(): Promise<void>;
+  share(o: { id: string; format: ShareFormat }): Promise<void>;
+  /** With an id: goes on with that note. */
+  record(o: { lang: string; id?: string }): Promise<void>;
   stopRecording(): Promise<void>;
   allowMic(): Promise<void>;
   pick(o: { lang: string }): Promise<{ ids: string[]; failed: number }>;
   cancel(o: { id: string }): Promise<void>;
   status(): Promise<Status>;
+  /** The app's theme, for what Android draws around the page. */
+  look(o: { theme: string }): Promise<void>;
   setLanguages(o: { langs?: string[]; lang?: string }): Promise<void>;
   keyboardOptions(): Promise<KeyboardOptions>;
   setKeyboardOptions(

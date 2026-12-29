@@ -23,12 +23,15 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.getcapacitor.JSObject
 import com.sanabelapps.ektebli.Notes.State
+import com.sanabelapps.ektebli.asr.AacFile
 import com.sanabelapps.ektebli.asr.AudioDecoder
 import com.sanabelapps.ektebli.asr.Dictation
 import com.sanabelapps.ektebli.asr.Engine
 import com.sanabelapps.ektebli.asr.Native
+import com.sanabelapps.ektebli.kb.Heard
 import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
+import kotlin.concurrent.thread
 
 private const val CHANNEL = "work"
 
@@ -46,6 +49,14 @@ private fun notification(ctx: Context, title: String, text: String?, stop: Inten
 private fun Service.wakeLock(name: String) = getSystemService(PowerManager::class.java)
     .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ektebli:$name").apply { setReferenceCounted(false) }
 
+/** The person's names and terms put right; slow the first time, when it reads the word list. */
+private fun Context.heard(lang: String): Heard {
+    val p = Prefs(this)
+    val words = (applicationContext as App).words
+    if (p.names.isNotEmpty()) words.load(lang, p.arabic)
+    return Heard(p.names, p.on("fillers"), words::common)
+}
+
 /** Records a voice note; goes on with the screen off. */
 class RecordService : Service(), Dictation.Listener {
     private lateinit var notes: Notes
@@ -53,6 +64,12 @@ class RecordService : Service(), Dictation.Listener {
     private var dictation: Dictation? = null
     private var note: Notes.Note? = null
     private var partial = ""
+    private var base = "" // the note's text before this recording
+    private var gap = "" // between that and what is said now
+    private var from = 0L
+    @Volatile private var sound: AacFile? = null
+    private var pieceFrom = 0.0
+    @Volatile private var heard = Heard(emptyList(), false)
 
     override fun onBind(i: Intent?) = null
 
@@ -64,8 +81,17 @@ class RecordService : Service(), Dictation.Listener {
         if (dictation != null) return START_NOT_STICKY
         notes = Notes.of(this)
         val lang = i?.getStringExtra("lang") ?: Prefs(this).lang
-        note = notes.create("voice", "", lang, State.WORKING)
-        current = note!!.id
+        // go on with a note, or start one
+        val old = i?.getStringExtra("id")?.let { id -> notes.update(id) { it.copy(state = State.WORKING, lang = lang) } }
+        base = old?.let { notes.text(it.id) }.orEmpty()
+        gap = if (base.isBlank()) "" else "\n\n"
+        from = System.currentTimeMillis()
+        val n = old ?: notes.create("voice", "", lang, State.WORKING)
+        note = n
+        current = n.id
+        if (Prefs(this).on("audio")) sound = runCatching { AacFile(notes.recorded(n.id)) }.onFailure { Log.e("Ektebli", "sound", it) }.getOrNull()
+        pieceFrom = sound?.seconds ?: 0.0
+        thread { heard = heard(lang) }
         lock.acquire(6 * 3_600_000L)
         dictation = Dictation(this, lang, this).start()
         return START_NOT_STICKY
@@ -73,11 +99,22 @@ class RecordService : Service(), Dictation.Listener {
 
     override fun onLevel(level: Float) = Bus.send("level", JSObject().put("level", level.toDouble()))
 
+    override fun onSound(pcm: FloatArray, n: Int) {
+        try { sound?.write(pcm, n) } catch (e: Exception) { Log.e("Ektebli", "sound", e); sound = null } // a full phone must not cost the text
+    }
+
+    override fun onMuted(muted: Boolean) = Bus.send("muted", JSObject().put("muted", muted))
+
     override fun onText(commit: String, partial: String) {
-        this.partial = partial
+        this.partial = if (heard.idle) partial else heard.fix(partial)
         val id = note!!.id
-        if (commit.isNotEmpty()) notes.append(id, commit)
-        Bus.send("live", JSObject().put("id", id).put("commit", commit).put("partial", partial))
+        var add = if (heard.idle) commit else heard.fix(commit)
+        if (add.isNotEmpty()) {
+            if (gap.isNotEmpty()) { add = gap + add.trimStart(); gap = "" }
+            val s = sound
+            if (s == null) notes.append(id, add) else { notes.appendPiece(id, pieceFrom, s.seconds, add); pieceFrom = s.seconds }
+        }
+        Bus.send("live", JSObject().put("id", id).put("commit", add).put("partial", this.partial))
     }
 
     override fun onEnd(whole: String?, error: String?) = end(whole, error)
@@ -87,11 +124,15 @@ class RecordService : Service(), Dictation.Listener {
         note = null
         dictation = null
         current = null
-        if (whole != null) notes.setText(n.id, whole)
-        val empty = notes.preview(n.id).isBlank()
-        if (empty) notes.delete(n.id)
-        else notes.update(n.id) { it.copy(state = State.DONE, updated = System.currentTimeMillis(), seconds = (System.currentTimeMillis() - n.created) / 1000.0) }
-        Bus.send("recorded", JSObject().put("id", n.id).put("empty", empty).put("error", error))
+        sound?.close()
+        sound = null
+        if (!whole.isNullOrBlank()) notes.setText(n.id, (if (base.isBlank()) "" else "$base\n\n") + heard.fix(whole))
+        val now = System.currentTimeMillis()
+        val fresh = n.created >= from
+        val empty = if (fresh) notes.preview(n.id).isBlank() else notes.text(n.id) == base
+        if (empty && fresh) notes.delete(n.id)
+        else notes.update(n.id) { it.copy(state = State.DONE, updated = if (empty) it.updated else now, seconds = n.seconds + if (empty) 0.0 else (now - from) / 1000.0) }
+        Bus.send("recorded", JSObject().put("id", n.id).put("empty", empty).put("kept", !fresh).put("error", error))
         lock.release()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -197,6 +238,7 @@ class TranscribeService : Service() {
     private fun transcribe(job: Job, cores: Int): Boolean {
         val id = job.note.id
         notes.update(id) { it.copy(state = State.WORKING) }
+        val names = heard(job.note.lang.takeIf { it != "auto" } ?: Prefs(this).lang)
         var h = 0L
         var seconds = 0.0
         var heard = 0L
@@ -208,9 +250,10 @@ class TranscribeService : Service() {
         fun drain() {
             while (go()) {
                 val p = (Native.fileNext(h) ?: return).split('\u0001', limit = 3)
-                notes.appendPiece(id, p[0].toDouble(), p[1].toDouble(), p[2])
+                val text = if (names.idle) p[2] else names.fix(p[2])
+                notes.appendPiece(id, p[0].toDouble(), p[1].toDouble(), text)
                 val progress = if (seconds > 0) (p[1].toDouble() / seconds).coerceIn(0.0, 1.0) else 0.0
-                Bus.send("job", JSObject().put("id", id).put("state", "WORKING").put("append", p[2]).put("progress", progress))
+                Bus.send("job", JSObject().put("id", id).put("state", "WORKING").put("append", text).put("progress", progress))
                 val now = System.currentTimeMillis()
                 if (now - shown > 1500) {
                     shown = now
@@ -275,6 +318,8 @@ class TranscribeService : Service() {
          * the right to read it (a shared file's permission ends with the activity).
          */
         fun add(ctx: Context, uri: Uri, lang: String): Notes.Note {
+            // a file chosen here may be read again later, to listen to it; one shared by an app may not
+            val again = runCatching { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }.isSuccess
             var fd = ctx.contentResolver.openAssetFileDescriptor(uri, "r") ?: throw java.io.IOException("cannot open")
             var temp: File? = null
             val seekable = runCatching { Os.lseek(fd.fileDescriptor, 0, OsConstants.SEEK_CUR) }.isSuccess
@@ -283,7 +328,12 @@ class TranscribeService : Service() {
                 fd.createInputStream().use { i -> temp.outputStream().use { i.copyTo(it) } }
                 fd = AssetFileDescriptor(ParcelFileDescriptor.open(temp, ParcelFileDescriptor.MODE_READ_ONLY), 0, temp.length())
             }
-            val note = Notes.of(ctx).create("file", name(ctx, uri), lang, State.QUEUED)
+            val notes = Notes.of(ctx)
+            var note = notes.create("file", name(ctx, uri), lang, State.QUEUED)
+            if (again) note = notes.update(note.id) { it.copy(source = uri.toString()) } ?: note
+            else if (Prefs(ctx).on("audio")) runCatching {
+                ctx.contentResolver.openInputStream(uri)?.use { i -> notes.media(note.id).outputStream().use { i.copyTo(it) } }
+            }.onFailure { notes.media(note.id).delete() } // no room for it
             queue += Job(note, fd, temp)
             ctx.startForegroundService(Intent(ctx, TranscribeService::class.java))
             return note

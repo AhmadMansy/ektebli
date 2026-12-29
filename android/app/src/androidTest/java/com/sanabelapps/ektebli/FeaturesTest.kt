@@ -1,0 +1,283 @@
+package com.sanabelapps.ektebli
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.graphics.pdf.PdfRenderer
+import android.media.MediaMetadataRetriever
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.view.textservice.SentenceSuggestionsInfo
+import android.view.textservice.SpellCheckerSession
+import android.view.textservice.SuggestionsInfo
+import android.view.textservice.TextInfo
+import android.view.textservice.TextServicesManager
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.Locale
+import java.util.zip.ZipFile
+
+@RunWith(AndroidJUnit4::class)
+class FeaturesTest : Fingers() {
+    private fun put(t: String, from: Int = t.length, to: Int = from) {
+        scenario!!.onActivity { it.field.setText(t); it.field.setSelection(from, to) }
+        SystemClock.sleep(400)
+    }
+    private fun copy(t: String) { scenario!!.onActivity { it.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", t)) }; SystemClock.sleep(400) }
+    private fun tool(name: String) { if (seen("Menu") == null) finger("Tools"); finger("Menu"); finger(name) }
+    private fun shot(name: String) { SystemClock.sleep(500); sh("screencap -p /data/local/tmp/$name.png") }
+
+    @Test
+    fun aBigDeleteComesBack() {
+        open()
+        type("one two three")
+        finger("Delete", dx = -(16 + 26 + 13) * density)
+        becomes("One ")
+        finger("Bring back: two three")
+        becomes("One two three")
+    }
+
+    @Test
+    fun sumsAreWorkedOut() {
+        open()
+        put("I paid 12+30=")
+        finger("= 42")
+        becomes("I paid 12+30=42")
+        put("150*3")
+        finger("= 450")
+        becomes("450")
+    }
+
+    @Test
+    fun todayIsOffered() {
+        open()
+        put("date")
+        val year = java.time.LocalDate.now().year.toString()
+        val n = wait("today's date") { all().firstOrNull { it.text?.endsWith(year) == true } }
+        finger(n.text.toString())
+        wait("the date in the field") { text().takeIf { year in it } }
+    }
+
+    @Test
+    fun textToolsChangeAllOfIt() {
+        open()
+        put("رقم ١٢٣")
+        tool("Text tools")
+        finger("Digits: ١٢٣ → 123")
+        becomes("رقم 123")
+        finger("Undo")
+        becomes("رقم ١٢٣")
+        put("ذهب الولد إلى المدرسة")
+        finger("Add tashkeel")
+        val t = wait("tashkeel") { text().takeIf { '\u064e' in it } }
+        assertEquals("ذهب الولد إلى المدرسة", t.filter { it !in '\u064b'..'\u0652' })
+        shot("text")
+        finger("Remove tashkeel")
+        becomes("ذهب الولد إلى المدرسة")
+    }
+
+    @Test
+    fun shiftChangesSelectedCapitals() {
+        open()
+        put("say hello now", 4, 9)
+        finger("Capital letters")
+        becomes("say Hello now")
+        finger("Capital letters")
+        becomes("say HELLO now")
+    }
+
+    @Test
+    fun copiedTextsAreSearchedAndPicked() {
+        open()
+        copy("your code is 482913, valid for 5 minutes")
+        finger("Paste: 482913")
+        becomes("482913")
+        copy("مواعيد العيادة")
+        copy("something else")
+        put("")
+        if (seen("Copied texts") == null) finger("Tools")
+        finger("Copied texts")
+        shot("clips")
+        finger("Search copied texts")
+        type("code")
+        finger("your code is 482913, valid for 5 minutes")
+        becomes("your code is 482913, valid for 5 minutes")
+    }
+
+    @Test
+    fun readyMessagesAndACustomBar() {
+        Prefs(ctx).apply { phrases = listOf("Work" to listOf("Thank you for waiting."), "Home" to listOf("On my way {time}")); tools = listOf("phrases", "undo", "clips") }
+        open()
+        if (seen("Ready messages") == null) finger("Tools") // a copied text is in the bar
+        finger("Ready messages")
+        shot("phrases")
+        finger("Thank you for waiting.")
+        becomes("Thank you for waiting.")
+        finger("Home")
+        finger("On my way {time}")
+        wait("the time") { text().takeIf { "On my way 1" in it || Regex("On my way \\d+:\\d\\d").containsMatchIn(it) } }
+        assertEquals(null, seen("Emoji"))
+    }
+
+    @Test
+    fun computerKeysReachTheApp() {
+        Prefs(ctx).set("keys", true)
+        open()
+        put("some text")
+        shot("computer")
+        finger("Ctrl")
+        type("a")
+        SystemClock.sleep(200)
+        type("x")
+        wait("the text replaced") { if (text().equals("x", true)) true else null }
+        Prefs(ctx).lang = "ar"
+        open()
+        put("some text")
+        finger("Ctrl")
+        type("ش") // the key of A
+        SystemClock.sleep(200)
+        type("م")
+        becomes("م")
+    }
+
+    @Test
+    fun floatingItLeavesTheAppItsSpace() {
+        Prefs(ctx).floating = true
+        open()
+        type("hi")
+        becomes("Hi")
+        shot("floating")
+        var h = 0
+        scenario!!.onActivity { h = it.field.rootView.height - (it.field.parent as android.view.View).paddingBottom }
+        val (_, before) = middle(key("Space"))
+        val (x, y) = middle(key("Drag to move"))
+        val t = SystemClock.uptimeMillis()
+        touch(android.view.MotionEvent.ACTION_DOWN, t, x, y)
+        for (i in 1..10) { touch(android.view.MotionEvent.ACTION_MOVE, t, x, y - i * 40f); SystemClock.sleep(15) }
+        touch(android.view.MotionEvent.ACTION_UP, t, x, y - 400f)
+        wait("a higher keyboard") { if (middle(key("Space")).second < before - 200) true else null }
+        type("a")
+        becomes("Hia")
+        assertTrue("room $h", h > ctx.resources.displayMetrics.heightPixels * 3 / 4)
+        finger("Back to the edge")
+        wait("a docked keyboard") { if (seen("Drag to move") == null && seen("Space") != null) true else null }
+        assertFalse(Prefs(ctx).floating)
+    }
+
+    @Test
+    fun themesOfOnesOwn() {
+        Prefs(ctx).apply { theme = "own"; colors = listOf(0xFF0B3D2E.toInt(), 0xFFFFC857.toInt()); letters = 130; gap = 5 }
+        open(); shot("own")
+        val b = android.graphics.Bitmap.createBitmap(400, 300, android.graphics.Bitmap.Config.ARGB_8888)
+        for (y in 0 until 300) for (x in 0 until 400) b.setPixel(x, y, android.graphics.Color.rgb(x / 2, y / 2 + 60, 200 - x / 3))
+        Prefs.photo(ctx).apply { parentFile!!.mkdirs() }.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
+        Prefs(ctx).apply { theme = "photo"; photo = 1; letters = 100; gap = 3 }
+        open(); shot("photo")
+        type("a")
+        becomes("A")
+        tool("Size and look"); shot("size")
+    }
+
+    @Test
+    fun spellCheckerMarksOnlyMistakes() {
+        sh("settings put secure spell_checker_enabled 1")
+        sh("settings put secure selected_spell_checker com.sanabelapps.ektebli/.SpellCheck")
+        SystemClock.sleep(500)
+        open()
+        val got = HashMap<Int, SuggestionsInfo>()
+        val words = listOf("hello", "wrold", "Zorblax", "انشاءالله", "كتاب", "هيستنوك")
+        var session: SpellCheckerSession? = null
+        scenario!!.onActivity { a ->
+            session = a.getSystemService(TextServicesManager::class.java).newSpellCheckerSession(null, Locale.ENGLISH, object : SpellCheckerSession.SpellCheckerSessionListener {
+                override fun onGetSuggestions(r: Array<out SuggestionsInfo>?) { r?.forEach { got[it.sequence] = it } }
+                override fun onGetSentenceSuggestions(r: Array<out SentenceSuggestionsInfo>?) { r?.forEach { s -> for (i in 0 until s.suggestionsCount) s.getSuggestionsInfoAt(i).let { got[it.sequence] = it } } }
+            }, false)
+        }
+        assertTrue("a session", session != null)
+        @Suppress("DEPRECATION")
+        words.forEachIndexed { i, w -> session!!.getSuggestions(TextInfo(w, 7, i + 1), 3) }
+        wait("answers") { if (got.size == words.size) true else null }
+        val typo = got.filterValues { it.suggestionsAttributes and SuggestionsInfo.RESULT_ATTR_LOOKS_LIKE_TYPO != 0 }.keys.map { words[it - 1] }
+        assertEquals(listOf("wrold", "انشاءالله"), typo.sortedBy(words::indexOf))
+        assertEquals("world", got[2]!!.getSuggestionAt(0))
+        session!!.close()
+        sh("settings delete secure selected_spell_checker")
+    }
+
+    @Test
+    fun aRecordingIsKeptGoneOnWithAndBackedUp() {
+        sh("pm grant com.sanabelapps.ektebli android.permission.RECORD_AUDIO")
+        ins.context.assets.open("speech.raw").use { i -> File(ctx.filesDir, "fake-mic.raw").outputStream().use { i.copyTo(it) } }
+        Prefs(ctx).set("audio", true)
+        open()
+        val notes = Notes.of(ctx)
+        fun record(id: String?, ms: Long): String {
+            scenario!!.onActivity { it.startForegroundService(Intent(it, RecordService::class.java).putExtra("lang", "en").putExtra("id", id)) }
+            val now = wait("a recording") { RecordService.current }
+            SystemClock.sleep(ms)
+            scenario!!.onActivity { it.startService(Intent(it, RecordService::class.java).setAction(RecordService.STOP)) }
+            wait("the end", 20_000) { if (RecordService.current == null && notes.get(now)?.state != Notes.State.WORKING) true else null }
+            return now
+        }
+        val id = record(null, 9000)
+        val first = notes.text(id)
+        assertTrue("heard “$first”", first.length > 5)
+        val one = seconds(id)
+        assertTrue("$one s", one > 6)
+        assertEquals(id, record(id, 9000))
+        val both = notes.text(id)
+        assertTrue(both, both.startsWith("$first\n\n") && both.length > first.length + 5)
+        val two = seconds(id)
+        assertTrue("$one then $two s", two > one + 6)
+        val from = notes.pieces(id).map { it.substringBefore('\t').toDouble() }
+        assertTrue("$from", from.isNotEmpty() && from == from.sorted() && from.last() in one - 0.5..two)
+        assertTrue(notes.vtt(id).startsWith("WEBVTT\n\n"))
+
+        notes.update(id) { it.copy(pinned = true, tags = listOf("work")) }
+        val file = ByteArrayOutputStream().also { Backup.write(ctx, it) }.toByteArray()
+        notes.delete(id)
+        assertFalse(notes.recorded(id).exists())
+        assertTrue(Backup.read(ctx, file.inputStream()) >= 1)
+        assertEquals(both, notes.text(id))
+        assertEquals(listOf("work"), notes.get(id)!!.tags)
+        assertEquals(two, seconds(id), 0.1)
+        assertEquals("nothing twice", 0, Backup.read(ctx, file.inputStream()))
+        assertTrue(runCatching { Backup.read(ctx, "not a zip".byteInputStream()) }.isFailure)
+        notes.delete(id)
+        File(ctx.filesDir, "fake-mic.raw").delete()
+    }
+
+    private fun seconds(id: String): Double = MediaMetadataRetriever().run {
+        setDataSource(Notes.of(ctx).recorded(id).path)
+        (extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong() / 1000.0).also { release() }
+    }
+
+    @Test
+    fun notesBecomeWordAndPdf() {
+        val text = List(120) { "الفقرة رقم $it: كلام عربي طويل ومعاه English words عشان نشوف الاتجاه & <الرموز>." }.joinToString("\n")
+        val pdf = File(ctx.cacheDir, "t.pdf")
+        Export.write("pdf", "عنوان الملاحظة", text, pdf)
+        PdfRenderer(ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY)).use { r ->
+            assertTrue("${r.pageCount} pages", r.pageCount in 4..12)
+            r.openPage(0).use { p ->
+                val b = android.graphics.Bitmap.createBitmap(p.width, p.height, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(-1) }
+                p.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                File(ctx.getExternalFilesDir(null), "pdf.png").outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, it) }
+            }
+        }
+        val docx = File(ctx.cacheDir, "t.docx")
+        Export.write("docx", "عنوان", text, docx)
+        ZipFile(docx).use { z ->
+            val x = z.getInputStream(z.getEntry("word/document.xml")).readBytes().decodeToString()
+            android.util.Xml.newPullParser().apply { setInput(x.reader()); while (next() != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {} }
+            assertEquals(121, Regex("<w:bidi/>").findAll(x).count())
+        }
+        docx.copyTo(File(ctx.getExternalFilesDir(null), "t.docx"), true)
+    }
+}

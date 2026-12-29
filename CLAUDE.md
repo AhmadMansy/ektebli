@@ -2,22 +2,30 @@
 
 Category M3: Capacitor 9 + TypeScript/Vite UI, native Kotlin for everything that listens, Rust (tinyasr) for recognition. The keyboard is fully native: it runs inside other apps, without a WebView.
 
-- `native/`: Rust. `lib.rs` turns tinyasr events into text (`Live`, `Recording`), `android.rs` is JNI. `vendor/tinyasr` is upstream commit 39021c5, unmodified source; don't edit it.
-- `android/app/src/main/java/com/sanabelapps/ektebli/`: `asr/` (engine, microphone, file decoder), `Work.kt` (recording and transcription services), `VoiceKeyboard.kt` (the keyboard service: keys, panels, clipboard; never rename the class, phones would lose it), `Typing.kt` (words: suggestions, corrections, learning), `Speaking.kt` (voice and spoken commands), `Desk.kt` (`Field`: what the app says about the field), `Autofill.kt` (password managers in the bar) and `kb/` (key view, layouts, panels, words, swipe, copied texts; `Suggest`, `Sounds` and `Spoken` know nothing of Android), `Notes.kt` (notes are files, not SQLite: a book's text is larger than a cursor window), `EktebliPlugin.kt` (bridge; types in `src/native.ts`).
-- `src/`: the UI, no framework. `demo.ts` stands in for the phone in a browser.
+- `native/`: Rust. `lib.rs` turns tinyasr events into text (`Live`, `Recording`), `android.rs` is JNI, `tashkeel.rs` is a hand port of libtashkeel's network (weights from `native/tashkeel/convert.py`; `TASHKEEL_CHECK` compares it with the original). `vendor/tinyasr` is upstream commit c2e03f2 (Apache 2.0; the same code as 39021c5, which was GPL), unmodified source; don't edit it.
+- `android/app/src/main/java/com/sanabelapps/ektebli/`: `asr/` (engine, microphone, file decoder), `Work.kt` (recording and transcription services), `VoiceKeyboard.kt` (the keyboard service: keys, panels, clipboard; never rename the class, phones would lose it), `Typing.kt` (words: suggestions, corrections, learning), `Speaking.kt` (voice and spoken commands), `Desk.kt` (`Field`: what the app says about the field), `Autofill.kt` (password managers in the bar) and `kb/` (key view, layouts, panels, words, swipe, copied texts; `Suggest`, `Sounds` and `Spoken` know nothing of Android), `SpellCheck.kt` (Android's spell checker, same words), `Export.kt` (Word, PDF), `Backup.kt`, `Player.kt`, `Notes.kt` (notes are files, not SQLite: a book's text is larger than a cursor window), `EktebliPlugin.kt` (bridge; types in `src/native.ts`).
+- `src/`: the UI, no framework, a file for each screen (`home`, `note`, `record`, `transcribe`, `keyboard`, `settings`); `ui.ts` has the shared parts, `demo.ts` stands in for the phone in a browser.
+- `nav.ts` keeps its own trail of screens. "Back" (the arrow and Android's) goes through `up()`; never `history.back()`. On the home page Android's back closes the app.
+- App theme: `data-theme` on `<html>` with rules in `styles.css`, not an inline `color-scheme` (the build rewrites `light-dark()`); `Prefs.look` + `MainActivity.night()` for the strips behind the system bars.
 
 Keyboard
 - It runs in its own process (`:keyboard`): in the app's process, reading a field of our own web page deadlocks for 2 s. So settings go through `Prefs`, which reloads what the other process wrote.
 - Typed text is committed directly and the word at the cursor is read back; only voice uses composing text.
 - The layout copies the ASUS ZenUI keyboard (Ahmed's old one, from screenshots): key order, held keys, symbols, numpad, control cross, bar order, "classic" theme. Ask before moving keys.
 - Slide left from delete: words get selected, back restores, lifting deletes. So a tap on delete acts on release.
-- Swipe over space: cursor (Ahmed needs it), or language if the "cursor" switch is off. Hold space, then lift: next language. Arabic letter orders (`Layouts.ARABIC_ROWS`, chosen in the app with pictures drawn from the same data): ektebli (default: Windows with only د moved), windows, asus and tablet (ZenUI 2018), wide, android, invented. Hold 1@#: voice.
+- Swipe over space: cursor (Ahmed needs it), or language if the "cursor" switch is off. Hold space, then lift: next language. Arabic letter orders (`Layouts.ARABIC_ROWS`, chosen in the app with pictures drawn from the same data): ektebli (default: Windows with only د moved), windows, asus (ZenUI 2018 on phones; shown as "Classic phone"), android (Google's and Samsung's, which are the same), iphone (iOS "Arabic - Standard"), wide, invented. Hold 1@#: voice.
 - Arabic is suggested, never auto-corrected. So are Franco (3amel → عامل), English in Arabic letters (بروجكت → project) and hamza. Passwords: no suggestions, learning, or clipboard. Private tabs (`Field.forgetful`): nothing typed, copied or picked is remembered; everything that saves must ask it.
 - Holding a suggestion hides it for good (`Prefs.hidden`), with an undo in the bar and a list in the settings.
 - `assets/kb/*.txt` are committed; `node scripts/build-dicts.mjs` remakes them. Egyptian words and next-word pairs come from an open corpus; what it lacks goes in `scripts/egyptian.txt`.
 - `adb shell am force-stop` or a reinstall switches the emulator back to Gboard: `adb shell ime set com.sanabelapps.ektebli/.VoiceKeyboard`.
 
+- Bar, themes, ready messages, names for speech, floating place: all in `Prefs`. New switches go in `Prefs.SWITCHES`; anything that changes the look goes in `looks()`.
+- A backup restored by the app reaches the keyboard's process through `keyboard/pins-in.json` and `words-in.tsv`: the keyboard holds those lists in memory and would overwrite them.
+- Recordings are ADTS AAC, appended to when a note goes on. Exact zeros from the microphone mean Android muted us for another app (`Dictation`).
+- Deleting a note only marks it; `Notes.purge` deletes it a minute later.
+
 Rules
+- The version number stays as it is until Ahmed says to raise it.
 - No INTERNET permission, ever; `scripts/check-apk.mjs` enforces it. No telemetry.
 - One language per recognition (a TinyASR limit). Files detect it; live speech uses the chosen one.
 - Every string in Arabic (Egyptian) and English: `src/i18n.ts`, `res/values`, `res/values-ar`.
@@ -26,7 +34,7 @@ Rules
 
 Test
 - `pnpm test`, `pnpm smoke`, `cargo test --release --lib` (in `native/`), `./gradlew testDebugUnitTest`.
-- `./gradlew connectedDebugAndroidTest`: fingers on the real keyboard (`TypingTest`), about 1.5 min. Emulator only: it empties learned words and copied texts, and refuses to run on a phone.
+- Fingers on the real keyboard (`TypingTest`, `FeaturesTest`), about 2.5 min: `./gradlew assembleDebug assembleDebugAndroidTest`, then `adb -s emulator-5554 install -r -g` both and `adb -s emulator-5554 shell am instrument -w com.sanabelapps.ektebli.test/androidx.test.runner.AndroidJUnitRunner`. Never `connectedDebugAndroidTest` with a phone plugged in: Gradle installs on every device and uninstalls afterwards, which deletes the notes.
 - Emulator without a microphone: debug builds read `files/fake-mic.raw` (16 kHz s16 mono) instead.
 - Accuracy on the desktop: `cargo run --release --example transcribe`.
 

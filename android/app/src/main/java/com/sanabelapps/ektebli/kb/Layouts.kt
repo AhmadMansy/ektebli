@@ -7,7 +7,7 @@ import kotlin.math.abs
 enum class Act {
     GAP, SHIFT, DELETE, ENTER, SPACE, LANG, ABC, SYM, SYM2, NUMPAD, VOICE,
     UNDO, REDO, ALL, CUT, COPY, PASTE, SELECT, WORD, UP, DOWN, LEFT, RIGHT, HOME, END,
-    WORD_LEFT, WORD_RIGHT, TOP, BOTTOM, FORWARD_DELETE, ESC, TAB;
+    WORD_LEFT, WORD_RIGHT, TOP, BOTTOM, FORWARD_DELETE, ESC, TAB, CTRL, ALT;
 
     val repeats get() = this in setOf(DELETE, FORWARD_DELETE, UP, DOWN, LEFT, RIGHT, WORD_LEFT, WORD_RIGHT)
 }
@@ -46,12 +46,14 @@ object Layouts {
         // Windows' order in eleven columns: only د moves, to the place of لا
         "ektebli" to Arabic(11, true, "ضصثقفغعهخحج", "شسيبلاتنمكط", "ئءؤردىةوزظ"),
         "windows" to Arabic(12, true, "ضصثقفغعهخحجد", "شسيبلاتنمكط", "ئءؤرﻻىةوزظ"),
-        // ZenUI 1.7.10.2 (2018) on phones and on tablets
+        // ZenUI 1.7.10.2 (2018) on phones
         "asus" to Arabic(12, false, "ضصثقفغعهخحج", "شسيبلاتنمكط", "ئءؤرذدىةوزظ"),
-        "tablet" to Arabic(13, false, "ضصثقفغعهخحج", "شسيبلاتنمكطد", "ئءؤرذىةوزظ"),
+        // Google's order, and Samsung's (read from Samsung Keyboard 5.9.12)
+        "android" to Arabic(11, false, "ضصثقفغعهخحج", "شسيبلاتنمكط", "ذءؤرىةوزظد"),
+        // Apple's "Arabic - Standard" in iOS 27
+        "iphone" to Arabic(11, false, "ضصثقفغعهخحج", "شسيبلاتنمكة", "ءظطذدزروى"),
         // ten columns in ZenUI's order; ئ ء ؤ ى are held for
         "wide" to Arabic(10, false, "ضصقفغعهخحج", "شسيبلاتنمك", "طثرذدةوزظ"),
-        "android" to Arabic(11, false, "ضصثقفغعهخحج", "شسيبلاتنمكط", "ذءؤرىةوزظد"),
         // ours, from a search for the shortest way between letters that follow each other
         "invented" to Arabic(11, false, "ضزقفونكهذىظ", "طةدريالتشغء", "ثخجحبمعسصئ"),
     )
@@ -79,7 +81,7 @@ object Layouts {
     private const val WESTERN = "1234567890"
     private const val EASTERN = "١٢٣٤٥٦٧٨٩٠"
 
-    class Options(val lang: String, val numberRow: Boolean, val easternDigits: Boolean, val languages: Boolean, val field: Field = Field.TEXT, val arabic: String = "ektebli")
+    class Options(val lang: String, val numberRow: Boolean, val easternDigits: Boolean, val languages: Boolean, val field: Field = Field.TEXT, val arabic: String = "ektebli", val computer: Boolean = false)
     enum class Field { TEXT, EMAIL, WEB }
 
     private fun digits(o: Options): List<Key> {
@@ -98,7 +100,7 @@ object Layouts {
     private fun gap(w: Float) = Key("", Act.GAP, weight = w)
     private fun chars(s: String) = s.map { Key("$it") }
 
-    private fun bottom(o: Options, switches: List<Key>, enter: Boolean = true): List<Key> {
+    private fun bottom(o: Options, switches: List<Key>): List<Key> {
         val ar = o.lang == "ar"
         val left = when (o.field) {
             Field.EMAIL -> Key("@", alts = listOf("_", "-", if (ar) "،" else ","))
@@ -110,7 +112,7 @@ object Layouts {
             ar -> Key(".", alts = ALL_TASHKEEL, hint = "…")
             else -> Key(".", alts = listOf("…", "?", "!", ":", ";", ")", "(", "_", "-", "/"), hint = "…")
         }
-        return if (enter) switches + left + space(4.3f) + dot + enter(2f) else switches + left + space(6.3f) + dot
+        return switches + left + space(4.3f) + dot + enter(2f)
     }
 
     /** Fills a short row with empty space: at its end ([left]) or on both sides. */
@@ -119,7 +121,20 @@ object Layouts {
         return if (spare <= 0) keys else if (left) keys + gap(spare) else listOf(gap(spare / 2)) + keys + gap(spare / 2)
     }
 
-    fun letters(o: Options): Layout = if (o.lang == "ar") arabic(o) else latin(o)
+    fun letters(o: Options): Layout = (if (o.lang == "ar") arabic(o) else latin(o)).let { if (o.computer) Layout(listOf(computer()) + it.rows, letters = true) else it }
+
+    /** The keys only a computer has, for terminals and remote desktops. */
+    private fun computer() = listOf(
+        Key("Esc", Act.ESC, weight = 1.2f), Key("Tab", Act.TAB, weight = 1.2f, say = R.string.tab), Key("Ctrl", Act.CTRL, weight = 1.3f), Key("Alt", Act.ALT, weight = 1.2f),
+        Key("|", alts = listOf("\\", "~", "`"), hint = "\\"),
+        Key("", Act.LEFT, icon = R.drawable.ic_left, say = R.string.left), Key("", Act.UP, icon = R.drawable.ic_up, say = R.string.up),
+        Key("", Act.DOWN, icon = R.drawable.ic_down, say = R.string.down), Key("", Act.RIGHT, icon = R.drawable.ic_right, say = R.string.right),
+    )
+
+    private const val ARABIC_KEYS = "ضصثقفغعهخحجدشسيبلاتنمكطئءؤرىةوزظذ"
+    private const val LATIN_KEYS = "qwertyuiop[]asdfghjkl;'zxcvnm,./`"
+    /** The Latin letter on the same key of a computer: Ctrl with ؤ is Ctrl+C. */
+    fun latin(c: Char) = ARABIC_KEYS.indexOf(c).let { if (it < 0) c else LATIN_KEYS[it] }
 
     private fun switches(o: Options) = listOf(
         Key(code(o.lang), Act.LANG, say = R.string.next_language, hint = "‥"),
@@ -128,15 +143,10 @@ object Layouts {
 
     private fun arabic(o: Options): Layout {
         val a = ARABIC_ROWS[o.arabic] ?: ARABIC_ROWS.getValue("ektebli")
-        val tablet = o.arabic == "tablet"
-        // ZenUI's tablet has delete after the digits and enter under it; without the digits delete comes down
-        val enterUp = tablet && o.numberRow
         val digits = digits(o)
         val out = ArrayList<List<Key>>()
         if (o.numberRow) {
-            var top = if (a.dhal) listOf(Key("ذ")) + digits else digits
-            if (tablet) top = top + delete(3f)
-            out += pad(top, a.columns, a.dhal)
+            out += pad(if (a.dhal) listOf(Key("ذ")) + digits else digits, a.columns, a.dhal)
         }
         a.rows.forEachIndexed { r, s ->
             var keys = s.mapIndexed { i, c ->
@@ -147,12 +157,11 @@ object Layouts {
                     // the wide keys, and د without a number row, tell which letter lies under them
                     hint = digit.ifEmpty { if (o.arabic == "wide" && c in "ايو") ARABIC.getValue(c).first() else if (!o.numberRow) dhal.firstOrNull().orEmpty() else "" })
             }
-            if (r == 0 && (tablet || o.arabic == "asus")) keys = keys + Key("\u064B", alts = TASHKEEL, weight = a.columns - 11f)
-            if (r == 1 && tablet) keys = listOf(Key("Tab", Act.TAB, say = R.string.tab)) + keys
-            if (r == 2) (a.columns - keys.size).toFloat().let { keys = keys + if (enterUp) enter(it) else delete(it) }
+            if (r == 0 && o.arabic == "asus") keys = keys + Key("\u064B", alts = TASHKEEL, weight = a.columns - 11f)
+            if (r == 2) (a.columns - keys.size).toFloat().let { keys = keys + delete(it) }
             out += pad(keys, a.columns, a.dhal)
         }
-        out += bottom(o, switches(o), !enterUp)
+        out += bottom(o, switches(o))
         return Layout(out, letters = true)
     }
 

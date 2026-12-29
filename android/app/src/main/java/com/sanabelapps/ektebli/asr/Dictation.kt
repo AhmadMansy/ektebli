@@ -5,6 +5,7 @@ import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -23,6 +24,10 @@ class Dictation(context: Context, private val lang: String, private val listener
         fun onText(commit: String, partial: String)
         /** The last call. [whole]: all of the text again in paragraphs (long dictations). */
         fun onEnd(whole: String?, error: String?)
+        /** The microphone is open but Android sends pure silence, as it does while another app holds it; or no longer. */
+        fun onMuted(muted: Boolean) {}
+        /** The sound itself, on the recording thread. */
+        fun onSound(pcm: FloatArray, n: Int) {}
     }
 
     private val ctx = context.applicationContext
@@ -46,18 +51,39 @@ class Dictation(context: Context, private val lang: String, private val listener
         var error: String? = null
         try {
             // the microphone first: it buffers while the model loads, so the first words are not lost
-            openMic().use { mic ->
+            var mic = openMic(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+            try {
                 live = Engine.live(ctx, lang, Native.pinThread())
                 val buf = FloatArray(Engine.SAMPLE_RATE / 10)
+                var silent = 0
+                var again = mic.real
                 while (!stopping) {
                     val n = mic.read(buf)
-                    if (n > 0) hear(live, buf, n)
+                    if (n <= 0) continue
+                    // a real microphone always has some noise: exact zeros mean that Android muted us
+                    val mute = mic.muted || (0 until n).all { buf[it] == 0f }
+                    if (!mute && silent >= MUTED) post { onMuted(false) }
+                    silent = if (mute) silent + n else 0
+                    if (silent >= MUTED && silent - n < MUTED) {
+                        Log.w("Ektebli", "microphone muted by Android (source ${mic.source})")
+                        if (again) { // another way in may not be blocked
+                            again = false
+                            silent = 0
+                            mic.close()
+                            mic = openMic(MediaRecorder.AudioSource.MIC)
+                            continue
+                        }
+                        post { onMuted(true) }
+                    }
+                    hear(live, buf, n)
                 }
                 while (!cancelled) {
                     val n = mic.rest(buf)
                     if (n <= 0) break
                     hear(live, buf, n)
                 }
+            } finally {
+                mic.close()
             }
             if (!cancelled) whole = emit(Native.liveFinish(live))
         } catch (e: Exception) {
@@ -74,6 +100,7 @@ class Dictation(context: Context, private val lang: String, private val listener
         for (i in 0 until n) sum += buf[i] * buf[i]
         val level = min(1f, sqrt(sum / n) * 8f)
         post { onLevel(level) }
+        if (!cancelled) listener.onSound(buf, n)
         Native.livePush(live, buf, n)?.let(::emit)
     }
 
@@ -84,6 +111,9 @@ class Dictation(context: Context, private val lang: String, private val listener
     }
 
     private interface Mic : Closeable {
+        val real get() = true
+        val source: Int
+        val muted: Boolean
         /** Waits for audio. */
         fun read(buf: FloatArray): Int
         /** What is already recorded, without waiting; 0 at the end. */
@@ -91,14 +121,14 @@ class Dictation(context: Context, private val lang: String, private val listener
     }
 
     @SuppressLint("MissingPermission") // asked by the callers; without it AudioRecord fails to initialize
-    private fun openMic(): Mic {
+    private fun openMic(source: Int): Mic {
         // Tests on the emulator: a 16 kHz s16 file instead of the microphone (debug builds only)
         val fake = File(ctx.filesDir, "fake-mic.raw")
         if (BuildConfig.DEBUG && fake.exists()) return FakeMic(fake)
         val format = AudioFormat.Builder().setSampleRate(Engine.SAMPLE_RATE)
             .setChannelMask(AudioFormat.CHANNEL_IN_MONO).setEncoding(AudioFormat.ENCODING_PCM_FLOAT).build()
         val rec = try {
-            AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION).setAudioFormat(format)
+            AudioRecord.Builder().setAudioSource(source).setAudioFormat(format)
                 .setBufferSizeInBytes(Engine.SAMPLE_RATE * 4 * 10).build()
         } catch (e: UnsupportedOperationException) {
             throw IllegalStateException("Microphone unavailable", e)
@@ -109,15 +139,22 @@ class Dictation(context: Context, private val lang: String, private val listener
             throw IllegalStateException("Microphone is busy")
         }
         return object : Mic {
+            override val source = source
+            override val muted get() = Build.VERSION.SDK_INT >= 29 && rec.activeRecordingConfiguration?.isClientSilenced == true
             override fun read(buf: FloatArray) = rec.read(buf, 0, buf.size, AudioRecord.READ_BLOCKING)
                 .also { check(it >= 0) { "Microphone error $it" } }
             override fun rest(buf: FloatArray) = rec.read(buf, 0, buf.size, AudioRecord.READ_NON_BLOCKING)
                 .let { if (it < buf.size) 0 else it }
-            override fun close() { rec.stop(); rec.release() }
+            override fun close() { runCatching { rec.stop() }; rec.release() }
         }
     }
 
+    private companion object { const val MUTED = Engine.SAMPLE_RATE * 3 / 2 }
+
     private class FakeMic(f: File) : Mic {
+        override val real get() = false
+        override val source = -1
+        override val muted = false
         private val pcm = f.readBytes()
         private var at = 0
         override fun read(buf: FloatArray): Int {

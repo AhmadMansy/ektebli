@@ -14,6 +14,10 @@ export function createDemo(): EktebliPlugin {
       seconds: 0,
       text: "",
       subtitles: false,
+      pinned: false,
+      tags: [],
+      sound: false,
+      soundSize: 0,
       ...n,
     });
   add({
@@ -29,6 +33,8 @@ export function createDemo(): EktebliPlugin {
     seconds: 2710,
     created: now - 9e7,
     subtitles: true,
+    sound: true,
+    tags: ["كتب"],
     text: "لا يذكر لهذا اليوم اسما، ولا يستطيع أن يضعه حيث وضعه الله من الشهر والسنة.\n\nوإنما يقرب ذلك تقريبا.",
   });
   add({
@@ -63,6 +69,10 @@ export function createDemo(): EktebliPlugin {
       cursor: true,
       mixed: true,
       commands: true,
+      keys: false,
+      thumb: true,
+      fillers: false,
+      audio: false,
     },
     shortcuts: {},
     arabic: "ektebli",
@@ -71,9 +81,9 @@ export function createDemo(): EktebliPlugin {
         ["ektebli", "ذ1234567890/ضصثقفغعهخحج/شسيبلاتنمكط/ئءؤردىةوزظ<"],
         ["windows", "ذ1234567890_/ضصثقفغعهخحجد/شسيبلاتنمكط_/ئءؤرﻻىةوزظ<<"],
         ["asus", "_1234567890_/ضصثقفغعهخحجـ/شسيبلاتنمكط_/ئءؤرذدىةوزظ<"],
-        ["tablet", "1234567890<<</ضصثقفغعهخحجـ_/<شسيبلاتنمكطد/ئءؤرذىةوزظ<<<"],
-        ["wide", "1234567890/ضصقفغعهخحج/شسيبلاتنمك/طثرذدةوزظ<"],
         ["android", "1234567890_/ضصثقفغعهخحج/شسيبلاتنمكط/ذءؤرىةوزظد<"],
+        ["iphone", "1234567890_/ضصثقفغعهخحج/شسيبلاتنمكة/ءظطذدزروى<<"],
+        ["wide", "1234567890/ضصقفغعهخحج/شسيبلاتنمك/طثرذدةوزظ<"],
         ["invented", "1234567890_/ضزقفونكهذىظ/طةدريالتشغء/ثخجحبمعسصئ<"],
       ] as const
     ).map(([id, rows]) => ({
@@ -89,6 +99,26 @@ export function createDemo(): EktebliPlugin {
     keep: "always",
     hidden: ["كلمه"],
     theme: "classic",
+    colors: ["#f7d9c4", "#b3341f"],
+    photo: false,
+    tools: ["emoji", "numpad", "control", "clips", "voice", "menu"],
+    allTools: [
+      "emoji",
+      "numpad",
+      "control",
+      "clips",
+      "voice",
+      "phrases",
+      "text",
+      "size",
+      "language",
+      "float",
+      "undo",
+      "menu",
+    ],
+    mostTools: 7,
+    phrases: [],
+    names: [],
   };
   const listeners: { [K in keyof Events]?: ((e: Events[K]) => void)[] } = {};
   const emit = <K extends keyof Events>(k: K, e: Events[K]) => {
@@ -96,14 +126,21 @@ export function createDemo(): EktebliPlugin {
   };
   const said = "فكرة للتطبيق الجديد: نخلي المستخدم يتكلم، والكلام يتكتب لوحده".split(" ");
   let timer = 0;
+  let before = ""; // text of the note that a recording goes on with
+  const thrown = new Map<string, Note>();
+  let player = 0;
+  let at = 0;
 
   return {
-    async list({ query }) {
-      const all = [...notes.values()].filter((n) => (n.title + n.text).includes(query));
+    async list({ query, tag }) {
+      const all = [...notes.values()].filter(
+        (n) => (n.title + n.text + n.tags).includes(query) && (!tag || n.tags.includes(tag)),
+      );
       return {
         notes: all
-          .sort((a, b) => b.created - a.created)
+          .sort((a, b) => +b.pinned - +a.pinned || b.created - a.created)
           .map(({ text, ...n }) => ({ ...n, preview: text.slice(0, 160) })),
+        tags: [...new Set([...notes.values()].flatMap((n) => n.tags))],
       };
     },
     async get({ id }) {
@@ -117,12 +154,52 @@ export function createDemo(): EktebliPlugin {
       return { id };
     },
     async remove({ id }) {
+      const n = notes.get(id);
+      if (n) thrown.set(id, n);
       notes.delete(id);
     },
+    async restore({ id }) {
+      const n = thrown.get(id);
+      if (n) notes.set(id, n);
+    },
+    async pieces({ id }) {
+      const words = (notes.get(id)?.text ?? "").split(/(?<=[.،])\s*/).filter(Boolean);
+      return { pieces: words.map((w, i) => [i * 4, i * 4 + 4, w]) };
+    },
+    async play({ id, at: from }) {
+      at = from ?? at;
+      clearInterval(player);
+      const tell = () => emit("playing", { id, playing: true, at, length: 12 });
+      tell();
+      player = window.setInterval(() => {
+        at += 0.2;
+        tell();
+      }, 200);
+    },
+    async pause() {
+      clearInterval(player);
+      emit("playing", { id: "", playing: false, at, length: 12 });
+    },
+    async dropSound({ id }) {
+      Object.assign(notes.get(id) ?? {}, { sound: false, soundSize: 0 });
+    },
+    async backup() {
+      return { done: true };
+    },
+    async restoreBackup() {
+      return { done: true, notes: 2 };
+    },
+    async pickPhoto() {
+      Object.assign(options, { photo: true, theme: "photo" });
+      return { done: true };
+    },
+    async spellSettings() {},
     async share() {},
-    async record({ lang }) {
-      const id = String(Date.now());
-      add({ id, lang, state: "WORKING", created: Date.now() });
+    async record({ lang, id: old }) {
+      const id = old ?? String(Date.now());
+      before = old ? `${notes.get(old)?.text}\n\n` : "";
+      if (!old) add({ id, lang, state: "WORKING", created: Date.now() });
+      (notes.get(id) as Note).text = before;
       status.recording = id;
       let k = 0;
       timer = window.setInterval(() => {
@@ -140,8 +217,12 @@ export function createDemo(): EktebliPlugin {
       const id = status.recording;
       if (!id) return;
       status.recording = undefined;
-      Object.assign(notes.get(id) as Note, { state: "DONE", text: said.join(" "), seconds: 6 });
-      emit("recorded", { id, empty: false });
+      Object.assign(notes.get(id) as Note, {
+        state: "DONE",
+        text: before + said.join(" "),
+        seconds: 6,
+      });
+      emit("recorded", { id, empty: false, kept: !!before });
     },
     async allowMic() {
       status.mic = true;
@@ -176,6 +257,7 @@ export function createDemo(): EktebliPlugin {
     async status() {
       return { ...status };
     },
+    async look() {},
     async setLanguages(o) {
       Object.assign(status, o);
     },

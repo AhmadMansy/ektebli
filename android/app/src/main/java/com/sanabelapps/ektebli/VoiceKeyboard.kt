@@ -20,6 +20,7 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.KeyCharacterMap
+import android.graphics.Rect
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -41,6 +42,7 @@ import androidx.core.view.WindowInsetsCompat
 import com.sanabelapps.ektebli.kb.Erase
 import com.sanabelapps.ektebli.kb.Act
 import com.sanabelapps.ektebli.kb.Clips
+import com.sanabelapps.ektebli.kb.Dates
 import com.sanabelapps.ektebli.kb.EmojiNames
 import com.sanabelapps.ektebli.kb.Glide
 import com.sanabelapps.ektebli.kb.Key
@@ -48,12 +50,20 @@ import com.sanabelapps.ektebli.kb.KeyboardView
 import com.sanabelapps.ektebli.kb.Layouts
 import com.sanabelapps.ektebli.kb.Panels
 import com.sanabelapps.ektebli.kb.Parts
+import com.sanabelapps.ektebli.kb.Picks
 import com.sanabelapps.ektebli.kb.PopView
 import com.sanabelapps.ektebli.kb.Shift
 import com.sanabelapps.ektebli.kb.Skin
 import com.sanabelapps.ektebli.kb.Strip
+import com.sanabelapps.ektebli.kb.Sums
+import com.sanabelapps.ektebli.kb.Thumb
+import com.sanabelapps.ektebli.kb.Tidy
+import com.sanabelapps.ektebli.kb.fold
 import com.sanabelapps.ektebli.kb.isWordChar
+import com.sanabelapps.ektebli.asr.Native
+import org.json.JSONArray
 import java.io.File
+import kotlin.concurrent.thread
 
 /**
  * The keyboard: letters, symbols, numbers, a control panel, copied texts, emoji and voice, in any app.
@@ -63,13 +73,14 @@ import java.io.File
  * The class keeps its first name: renaming it would turn the keyboard off on every phone that has it.
  */
 class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
-    private enum class Panel { LETTERS, SYMBOLS, SYMBOLS2, NUMPAD, CONTROL, CLIPS, EMOJI, MENU, SIZE, VOICE }
+    private enum class Panel { LETTERS, SYMBOLS, SYMBOLS2, NUMPAD, CONTROL, CLIPS, EMOJI, MENU, SIZE, PHRASES, TEXT, VOICE }
 
     private val main = Handler(Looper.getMainLooper())
     override lateinit var prefs: Prefs
         private set
     private lateinit var clips: Clips
     private lateinit var typing: Typing
+    private lateinit var thumb: Thumb
     private val speaking by lazy { Speaking(this, this, screen) }
 
     private var panel = Panel.LETTERS
@@ -105,7 +116,8 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
         prefs = Prefs(this)
         clips = Clips(File(filesDir, "clips.bin"))
         clips.expire(prefs.clipLife, System.currentTimeMillis())
-        typing = Typing(this, filesDir) { assets.open("kb/$it").bufferedReader() }
+        typing = Typing(this, filesDir, (application as App).words)
+        thumb = Thumb(File(filesDir, "keyboard/thumb.tsv"))
         clipboard.addPrimaryClipChangedListener(onCopy)
     }
 
@@ -114,6 +126,7 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
         clipboard.removePrimaryClipChangedListener(onCopy)
         main.removeCallbacksAndMessages(null)
         typing.close()
+        thumb.save()
         super.onDestroy()
     }
 
@@ -124,14 +137,16 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
     override val selected get() = selStart != selEnd
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
-        marked = null
+        marked = null; back = null; talking = false
         super.onStartInputView(info, restarting)
         prefs.reload()
         if (looks() != builtFor) setInputView(onCreateInputView())
         selStart = info.initialSelStart
         selEnd = info.initialSelEnd
+        if (prefs.forget) thumb.forget()
         typing.load()
         clips.expire(prefs.clipLife, System.currentTimeMillis())
+        takeRestored()
         if (restarting && panel == Panel.VOICE) {
             show()
             if (speaking.state == Speaking.State.LISTENING && speaking.cleared()) speaking.restart()
@@ -158,6 +173,7 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
         speaking.settle()
         main.removeCallbacks(look)
         typing.save()
+        thumb.save()
         strip?.fill(emptyList())
         super.onFinishInputView(finishing)
     }
@@ -183,7 +199,8 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
     private val screen = object : Speaking.Screen {
         override fun show(state: Speaking.State) = this@VoiceKeyboard.show()
         override fun level(level: Float) { mic?.level = level }
-        override fun failed() { status?.setText(R.string.mic_error) }
+        override fun failed() { talking = false; status?.setText(R.string.mic_error) }
+        override fun muted(muted: Boolean) { status?.setText(if (muted) R.string.mic_muted else R.string.speak) }
     }
 
     private fun listen() {
@@ -191,6 +208,15 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
         speaking.forget()
         show()
         status?.setText(R.string.mic_needed)
+    }
+
+    /** The mic in the bar is held: write while the finger is down, then go back to the letters. */
+    private var talking = false
+
+    private fun talk() {
+        if (panel == Panel.VOICE) return
+        openVoice()
+        talking = speaking.state == Speaking.State.LISTENING
     }
 
     private fun micTapped() = when (speaking.state) {
@@ -203,6 +229,8 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
     private fun openApp() = startActivity(Intent(this, MainActivity::class.java).putExtra("setup", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     // ---- words
+
+    override fun common(word: String) = typing.common(word)
 
     override fun offer(items: List<Strip.Item>) { strip?.show(items) }
 
@@ -221,18 +249,34 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
                 (currentInputConnection?.getCursorCapsMode(f.type) ?: 0) != 0
             k.shift = if (caps) Shift.ON else Shift.OFF
         }
-        if (panel != Panel.LETTERS || finding != null) { typing.lookAway(); offer(emptyList()); return } // the tools stay at hand
-        val fresh = copied?.takeIf { SystemClock.elapsedRealtime() - it.second < 60_000 && !f.secret }
-        typing.look(listOfNotNull(fresh?.let { Strip.Item(it.first, Strip.Kind.CLIP) }))
+        val first = if (f.secret || finding != null) emptyList() else listOfNotNull(
+            back?.takeIf { SystemClock.elapsedRealtime() - it.time < BACK }?.let { Strip.Item(it.label, Strip.Kind.RESTORE) },
+            if (f.text && !selected) Sums.of(typing.before())?.let { Strip.Item(it.answer, Strip.Kind.SUM) } else null,
+        )
+        if (panel != Panel.LETTERS || finding != null) { typing.lookAway(); offer(first); return } // the tools stay at hand
+        val fresh = copied?.takeIf { SystemClock.elapsedRealtime() - it.second < 60_000 && !f.secret }?.first
+        typing.look(first, if (fresh == null) emptyList() else (listOf(fresh) + Picks.of(fresh, 2)).map { Strip.Item(it, Strip.Kind.CLIP) })
     }
 
     private fun picked(i: Strip.Item) {
-        if (i.kind == Strip.Kind.CLIP) { copied = null; typing.reset(); write(i.text); lookSoon() } else typing.picked(i)
+        if (i.kind == Strip.Kind.RESTORE) return restore()
+        back = null
+        when (i.kind) {
+            Strip.Kind.CLIP -> { copied = null; typing.reset(); write(i.text); lookSoon() }
+            Strip.Kind.SUM -> Sums.of(typing.before())?.let { s ->
+                typing.reset()
+                currentInputConnection?.batch { if (!s.asked) it.deleteSurroundingText(s.over.length, 0); it.commitText(s.answer, 1) }
+                lookSoon()
+            }
+            else -> typing.picked(i)
+        }
         if (i.kind != Strip.Kind.UNHIDE) typedLetter()
     }
 
     private fun heldSuggestion(i: Strip.Item) {
-        if (i.kind == Strip.Kind.CLIP) { copied = null; clips.remove(i.text); lookSoon() } else typing.hide(i)
+        if (i.kind == Strip.Kind.CLIP) { copied = null; clips.remove(i.text); lookSoon() }
+        else if (i.kind == Strip.Kind.RESTORE) { back = null; lookSoon() }
+        else typing.hide(i)
     }
 
     private fun write(s: String) { currentInputConnection?.commitText(s, 1) }
@@ -244,6 +288,8 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
 
     override fun onText(text: String) {
         if (find { it + text }) return
+        back = null
+        if (combined(text)) return
         selecting(false)
         lastSpace = 0
         typing.type(text)
@@ -254,15 +300,17 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
     override fun onGlide(xs: FloatArray, ys: FloatArray, map: Glide.Map) {
         val found = typing.decode(xs, ys, map, keys?.shift ?: Shift.OFF).ifEmpty { return }
         if (find { "$it ${found[0]}".trim() }) return
+        back = null
         selecting(false)
         typing.glide(found)
         typedLetter()
         lookSoon()
     }
 
-    // ---- finding an emoji by its name
+    // ---- finding an emoji by its name, or a copied text
 
     private var finding: String? = null
+    private var seeking = Panel.EMOJI
     private val names by lazy { assets.open("kb/emoji-names.txt").bufferedReader().useLines { EmojiNames(it) } }
 
     /** Changes what is searched for; false: no search is open. */
@@ -270,12 +318,16 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
         val next = change(finding ?: return false).trimStart()
         finding = next
         typedLetter()
-        strip?.find(next, names.search(next).filter(Panels.glyphs::hasGlyph).map { Panels.toned(it, prefs.tone) }, ::emojiPicked) { toggle(Panel.EMOJI) }
+        if (seeking == Panel.CLIPS) {
+            val q = fold(next.trim())
+            strip?.find(next, clips.list().map { it.text }.filter { q in fold(it) }.take(20), true, { open(Panel.LETTERS); typing.reset(); write(it); lookSoon() }) { open(seeking) }
+        } else strip?.find(next, names.search(next).filter(Panels.glyphs::hasGlyph).map { Panels.toned(it, prefs.tone) }, false, ::emojiPicked) { open(seeking) }
         return true
     }
 
-    private fun findEmoji() {
+    private fun seek(what: Panel) {
         open(Panel.LETTERS)
+        seeking = what
         finding = ""
         find { it }
         look()
@@ -294,7 +346,12 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
     }
 
     override fun onAct(act: Act, repeat: Int) {
+        if (act != Act.SHIFT) back = null
+        val k = keys
+        if (act == Act.CTRL || act == Act.ALT) { if (k != null) k.held = if (act in k.held) k.held - act else k.held + act; return }
+        if (k != null && k.held.isNotEmpty()) COMBINED[act]?.let { val m = meta(); k.held = emptySet(); return press(it, m) }
         when (act) {
+            Act.CTRL, Act.ALT -> {}
             Act.GAP -> {}
             Act.SHIFT -> shift()
             Act.DELETE -> if (repeat > 25) { if (repeat % 5 == 0) onDeleteWord() } else delete()
@@ -330,8 +387,22 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
         }
     }
 
+    private fun meta() = keys?.held.orEmpty().sumOf { if (it == Act.CTRL) KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON else KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON }
+
+    /** A letter after Ctrl or Alt: the shortcut of a computer keyboard. */
+    private fun combined(text: String): Boolean {
+        val k = keys?.takeIf { it.held.isNotEmpty() } ?: return false
+        val m = meta()
+        k.held = emptySet()
+        val key = KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(charArrayOf(Layouts.latin(text[0]).lowercaseChar()))?.firstOrNull() ?: return false
+        press(key.keyCode, m)
+        return true
+    }
+
     private fun shift() {
         val k = keys ?: return
+        // with words selected, shift changes their capitals
+        if (selected && !field.secret && panel == Panel.LETTERS) return change(whole = false, Tidy::nextCase)
         val now = SystemClock.uptimeMillis()
         k.shift = when {
             k.shift == Shift.LOCK -> Shift.OFF
@@ -438,6 +509,82 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
 
     private class Marked(val text: String, val end: Int)
     private var marked: Marked? = null
+    private var erasing = 0
+
+    /** A big change that one tap in the bar takes back, for a few seconds: [now] at [start] was [was]. */
+    private class Back(val start: Int, val now: String, val was: String, val label: String, val time: Long = SystemClock.elapsedRealtime())
+    private var back: Back? = null
+
+    private fun undoable(b: Back) {
+        back = b
+        main.postDelayed(look, BACK + 50)
+    }
+
+    private fun restore() {
+        val b = back ?: return
+        back = null
+        val ic = currentInputConnection ?: return
+        typing.reset()
+        ic.batch {
+            it.setSelection(b.start, b.start + b.now.length)
+            // the app may have changed its text meanwhile
+            if (it.getSelectedText(0)?.toString().orEmpty() == b.now) it.commitText(b.was, 1)
+        }
+        lookSoon()
+    }
+
+    /** Puts [f] of the selected text in its place; or, for [whole], of all the text when nothing is selected. False: nothing changed. */
+    private fun change(whole: Boolean, f: (String) -> String) {
+        val t = target(whole) ?: return say(R.string.text_none)
+        replace(t, f(t.text))
+    }
+
+    private class Target(val start: Int, val text: String, val picked: Boolean)
+    private fun target(whole: Boolean): Target? {
+        val ic = currentInputConnection ?: return null
+        if (field.secret) return null
+        speaking.settle()
+        val at = selection(ic) ?: return null
+        if (at.first != at.second) return ic.getSelectedText(0)?.toString()?.takeIf { it.length == at.second - at.first }?.let { Target(at.first, it, true) }
+        if (!whole) return null
+        val before = ic.getTextBeforeCursor(20_000, 0)?.toString().orEmpty()
+        return (before + ic.getTextAfterCursor(20_000, 0)).takeIf { it.isNotBlank() }?.let { Target(at.first - before.length, it, false) }
+    }
+
+    private fun replace(t: Target, next: String) {
+        val ic = currentInputConnection ?: return
+        if (next == t.text) return say(R.string.text_same)
+        var done = false
+        typing.reset()
+        ic.batch {
+            it.finishComposingText()
+            it.setSelection(t.start, t.start + t.text.length)
+            if (it.getSelectedText(0)?.toString() == t.text) {
+                it.commitText(next, 1)
+                if (t.picked) it.setSelection(t.start, t.start + next.length)
+                done = true
+            }
+        }
+        if (!done) return say(R.string.text_none)
+        undoable(Back(t.start, next, t.text, getString(R.string.undo)))
+        say(R.string.text_done)
+        lookSoon()
+    }
+
+    private var note: TextView? = null
+    private fun say(text: Int) { note?.setText(text) }
+
+    /** Slow for long texts, so not here; what comes back goes in only if the text is still the same. */
+    private fun addTashkeel() {
+        val t = target(true) ?: return say(R.string.text_none)
+        if (t.text.none { it in 'ء'..'ي' }) return say(R.string.text_same)
+        if (t.text.length > 6000) return say(R.string.text_long)
+        say(R.string.text_working)
+        thread {
+            val next = runCatching { Native.tashkeel(t.text) }.getOrNull()
+            main.post { if (panel == Panel.TEXT && next != null) replace(t, next) }
+        }
+    }
 
     /** The words are selected, so every app shows what is about to go. */
     override fun onErase(words: Int): Int {
@@ -449,6 +596,7 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
             Marked(ic.getTextBeforeCursor(2000, 0)?.toString() ?: return -1, at.first).also { marked = it }
         }
         val (keep, n) = Erase.keep(m.text, words)
+        erasing = n
         ic.setSelection(m.end - (m.text.length - keep), m.end)
         return n
     }
@@ -461,6 +609,8 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
             typing.reset()
             selecting(false)
             ic.commitText("", 1)
+            val gone = m.text.substring(Erase.keep(m.text, erasing).first)
+            if (gone.isNotBlank() && !field.secret) undoable(Back(m.end - gone.length, "", gone, gone))
         } else ic.setSelection(m.end, m.end)
         lookSoon()
     }
@@ -500,6 +650,7 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
             return
         }
         if (find { "$it " }) return
+        back = null
         selecting(false)
         typing.finishWord(" ")
         val now = SystemClock.uptimeMillis()
@@ -517,15 +668,16 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
 
     /** While spoken words are still forming, erases them; else what is before the cursor. */
     private fun delete() {
-        if (finding?.isEmpty() == true) return toggle(Panel.EMOJI)
+        if (finding?.isEmpty() == true) return open(seeking)
         if (find { it.dropLast(1) } || speaking.erase()) return
+        back = null
         selecting(false)
         if (!typing.undo()) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
         lookSoon()
     }
 
     private fun enter() {
-        if (finding != null) return toggle(Panel.EMOJI)
+        if (finding != null) return open(seeking)
         speaking.settle()
         val a = field.action
         typing.finishWord("\n")
@@ -579,16 +731,19 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
             it.on = speaking.state == Speaking.State.LISTENING
             it.contentDescription = getString(if (it.on) R.string.stop else R.string.tap_to_speak)
         }
+        if (talking && speaking.state == Speaking.State.IDLE) main.post { if (talking) { talking = false; if (panel == Panel.VOICE) { open(Panel.LETTERS); lookSoon() } } }
     }
 
     private fun wide() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     /** A sideways phone has no height to spare. */
     private fun numberRow() = prefs.on("numberRow") && !wide()
+    private fun computerRow() = prefs.on("keys") && !wide()
+    private fun rows() = 4 + (if (numberRow()) 1 else 0) + (if (computerRow()) 1 else 0)
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     /** Everything that needs a new view when it changes. */
-    private fun looks() = listOf(prefs.theme, prefs.height, prefs.hand, prefs.on("numberRow"), resources.configuration.uiMode, resources.configuration.orientation, resources.configuration.locales).joinToString()
+    private fun looks() = listOf(prefs.theme, prefs.height, prefs.hand, prefs.on("numberRow"), prefs.on("keys"), prefs.letters, prefs.gap, prefs.tools, prefs.colors, prefs.photo, prefs.floating, resources.configuration.uiMode, resources.configuration.orientation, resources.configuration.locales).joinToString()
 
     override fun onCreateInputView(): View {
         val skin = Skin(this, prefs.theme).also { skin = it }
@@ -598,24 +753,18 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
         val strip = Strip(
             p,
             { requestHideSelf(0) },
-            listOf(
-                Triple(R.drawable.ic_emoji, R.string.emoji) { toggle(Panel.EMOJI) },
-                Triple(R.drawable.ic_123, R.string.numpad) { toggle(Panel.NUMPAD) },
-                Triple(R.drawable.ic_control, R.string.control) { toggle(Panel.CONTROL) },
-                Triple(R.drawable.ic_clipboard, R.string.clipboard) { toggle(Panel.CLIPS) },
-                Triple(R.drawable.ic_mic, R.string.voice) { if (panel == Panel.VOICE) back() else openVoice() },
-                Triple(R.drawable.ic_menu, R.string.tools) { toggle(Panel.MENU) },
-            ),
+            prefs.tools.map(::tool),
             ::picked, ::heldSuggestion,
         ).also { strip = it }
         column.addView(strip, LinearLayout.LayoutParams(-1, dp(38)))
         strip.setBackgroundColor(skin.strip)
-        val height = dp((if (wide()) 42 else 49) * (if (numberRow()) 5 else 4)) * prefs.height / 100
+        val height = dp((if (wide()) 42 else 49) * rows()) * prefs.height / 100
         val body = FrameLayout(this).also { body = it }
         column.addView(body, LinearLayout.LayoutParams(-1, height))
 
-        val main = p.row().apply { setBackgroundColor(skin.board); layoutDirection = View.LAYOUT_DIRECTION_LTR } // keys stay where thumbs expect them
-        if (prefs.hand == 0) main.addView(column, LinearLayout.LayoutParams(-1, -2))
+        val main = p.row().apply { background = skin.ground(); layoutDirection = View.LAYOUT_DIRECTION_LTR } // keys stay where thumbs expect them
+        val floating = prefs.floating
+        if (prefs.hand == 0 || floating) main.addView(column, LinearLayout.LayoutParams(-1, -2))
         else {
             fun hand(h: Int) { prefs.hand = h; rebuild() }
             val side = p.column().apply {
@@ -630,17 +779,104 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
         }
         val pop = PopView(this).also { pop = it }
         keys = KeyboardView(this, skin, pop, this)
-        val root = FrameLayout(this).also { root = it }
-        root.addView(main, FrameLayout.LayoutParams(-1, -2))
+        val root = object : FrameLayout(this) {
+            // floating, the keyboard may be anywhere on the screen, so its window is as tall as it can be
+            override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, if (!floating) h else MeasureSpec.makeMeasureSpec(
+                resources.displayMetrics.heightPixels.let { if (MeasureSpec.getMode(h) == MeasureSpec.UNSPECIFIED) it else minOf(it, MeasureSpec.getSize(h)) }, MeasureSpec.EXACTLY))
+            override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { super.onLayout(changed, l, t, r, b); if (floating) place() }
+        }.also { root = it }
+        island = main.takeIf { floating }
+        if (floating) {
+            column.addView(handle(p), LinearLayout.LayoutParams(-1, dp(30)))
+            main.elevation = dp(8).toFloat()
+            root.addView(main, FrameLayout.LayoutParams(minOf(resources.displayMetrics.widthPixels * 82 / 100, dp(440)), -2, Gravity.TOP or Gravity.LEFT))
+        } else root.addView(main, FrameLayout.LayoutParams(-1, -2))
         root.addView(pop, FrameLayout.LayoutParams(-1, -1))
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, i ->
-            main.setPadding(0, 0, 0, i.getInsets(WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.mandatorySystemGestures()).bottom)
+            if (floating) edge = i.getInsets(WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.mandatorySystemGestures()).bottom
+            else main.setPadding(0, 0, 0, i.getInsets(WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.mandatorySystemGestures()).bottom)
             i
         }
         window.window?.let { WindowCompat.getInsetsController(it, root).isAppearanceLightNavigationBars = !skin.dark }
         open(panel)
         return root
+    }
+
+    private fun tool(id: String): Strip.Tool = when (id) {
+        "emoji" -> Strip.Tool(R.drawable.ic_emoji, R.string.emoji, { toggle(Panel.EMOJI) })
+        "numpad" -> Strip.Tool(R.drawable.ic_123, R.string.numpad, { toggle(Panel.NUMPAD) })
+        "control" -> Strip.Tool(R.drawable.ic_control, R.string.control, { toggle(Panel.CONTROL) })
+        "clips" -> Strip.Tool(R.drawable.ic_clipboard, R.string.clipboard, { toggle(Panel.CLIPS) })
+        "voice" -> Strip.Tool(R.drawable.ic_mic, R.string.voice, { if (panel == Panel.VOICE) back() else openVoice() }, ::talk) { if (talking) speaking.stop() }
+        "phrases" -> Strip.Tool(R.drawable.ic_phrases, R.string.phrases, { toggle(Panel.PHRASES) })
+        "text" -> Strip.Tool(R.drawable.ic_text, R.string.text_tools, { toggle(Panel.TEXT) })
+        "size" -> Strip.Tool(R.drawable.ic_resize, R.string.size, { toggle(Panel.SIZE) })
+        "language" -> Strip.Tool(R.drawable.ic_globe, R.string.next_language, { nextLanguage() })
+        "float" -> Strip.Tool(R.drawable.ic_float, R.string.floating, { float(!prefs.floating) })
+        "undo" -> Strip.Tool(R.drawable.ic_undo, R.string.undo, { onAct(Act.UNDO, 0) })
+        else -> Strip.Tool(R.drawable.ic_menu, R.string.menu, { toggle(Panel.MENU) })
+    }
+
+    // ---- floating over the app
+
+    private var island: View? = null
+    private var edge = 0
+
+    private fun float(on: Boolean) { prefs.floating = on; rebuild(); open(Panel.LETTERS) }
+
+    private fun place(at: Pair<Float, Float> = prefs.floatAt) {
+        val i = island ?: return
+        val r = root ?: return
+        i.translationX = at.first * (r.width - i.width).coerceAtLeast(0)
+        i.translationY = at.second * (r.height - edge - i.height).coerceAtLeast(0)
+    }
+
+    /** Under the floating keys: drag to move, and a way back to the edge of the screen. */
+    @SuppressLint("ClickableViewAccessibility") // moving it is only for fingers; docking is a button
+    private fun handle(p: Parts) = p.row().apply {
+        addView(View(context), LinearLayout.LayoutParams(dp(56), -1))
+        addView(p.icon(R.drawable.ic_drag, R.string.move_keyboard) {}.apply {
+            var x = 0f; var y = 0f; var from = 0f to 0f
+            var now = 0f to 0f
+            setOnTouchListener { _, e ->
+                val r = root
+                val i = island
+                if (r != null && i != null) when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { x = e.rawX; y = e.rawY; from = prefs.floatAt; now = from }
+                    MotionEvent.ACTION_MOVE -> {
+                        now = (from.first + (e.rawX - x) / (r.width - i.width).coerceAtLeast(1)).coerceIn(0f, 1f) to (from.second + (e.rawY - y) / (r.height - edge - i.height).coerceAtLeast(1)).coerceIn(0f, 1f)
+                        place(now)
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { prefs.floatAt = now; r.requestLayout() }
+                }
+                true
+            }
+        }, LinearLayout.LayoutParams(0, -1, 1f))
+        addView(p.icon(R.drawable.ic_expand, R.string.dock_keyboard) { float(false) }, LinearLayout.LayoutParams(dp(56), -1))
+    }
+
+    /** The app behind a floating keyboard keeps its whole size, and every touch beside the keys. */
+    override fun onComputeInsets(out: Insets) {
+        super.onComputeInsets(out)
+        val i = island ?: return
+        val r = root ?: return
+        if (!i.isAttachedToWindow) return
+        val at = IntArray(2).also(r::getLocationInWindow)
+        out.contentTopInsets = at[1] + r.height
+        out.visibleTopInsets = out.contentTopInsets
+        out.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+        val x = at[0] + i.translationX.toInt()
+        val y = at[1] + i.translationY.toInt()
+        out.touchableRegion.set(Rect(x, y, x + i.width, y + i.height))
+    }
+
+    /** What the app left for us from a backup. */
+    private fun takeRestored() {
+        val f = File(filesDir, PINS)
+        if (!f.exists()) return
+        runCatching { JSONArray(f.readText()).let { a -> clips.addPinned(List(a.length(), a::getString), System.currentTimeMillis()) } }
+        f.delete()
     }
 
     private fun rebuild() {
@@ -680,8 +916,8 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
         val body = body ?: return
         val p = parts ?: return
         val k = keys ?: return
-        status = null; mic = null; langKey = null; enterKey = null
-        val o = Layouts.Options(prefs.lang, numberRow(), prefs.on("eastern") && !field.secret, prefs.langs.size > 1, field.keys, prefs.arabic)
+        status = null; mic = null; langKey = null; enterKey = null; note = null
+        val o = Layouts.Options(prefs.lang, numberRow(), prefs.on("eastern") && !field.secret, prefs.langs.size > 1, field.keys, prefs.arabic, computerRow())
         val layout = when (next) {
             Panel.LETTERS -> Layouts.letters(o)
             Panel.SYMBOLS -> Layouts.symbols(o, false)
@@ -699,11 +935,21 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
             nextName = if (several) Layouts.NAMES[neighbour(1)].orEmpty() else ""
             swipeLanguage = several && !prefs.on("cursor")
             preview = prefs.on("preview") && !field.secret
+            letterSize = prefs.letters / 100f
+            gap = prefs.gap / 3f
+            held = emptySet()
+            thumb = this@VoiceKeyboard.thumb.takeIf { prefs.on("thumb") && !field.secret }
+            tag = "${prefs.lang}/${prefs.arabic}/${prefs.hand}/${prefs.floating}/${wide()}/"
         } else when (next) {
-            Panel.CLIPS -> { clips.expire(prefs.clipLife, System.currentTimeMillis()); Panels.clips(p, clips, prefs.on("clips"), abc(), ::write, back) }
-            Panel.EMOJI -> Panels.emoji(p, prefs, emoji, abc(), ::emojiPicked, ::write, deleteKey(p), ::findEmoji, back)
+            Panel.CLIPS -> { clips.expire(prefs.clipLife, System.currentTimeMillis()); Panels.clips(p, clips, prefs.on("clips"), abc(), ::write, { seek(Panel.CLIPS) }, back) }
+            Panel.EMOJI -> Panels.emoji(p, prefs, emoji, abc(), ::emojiPicked, ::write, deleteKey(p), { seek(Panel.EMOJI) }, back)
+            Panel.PHRASES -> Panels.phrases(p, prefs.phrases, abc(), { typing.reset(); write(Dates.fill(it, java.time.LocalDateTime.now())) }, ::openApp, back)
+            Panel.TEXT -> Panels.text(p, abc(), textTools, back).let { (v, say) -> note = say; v }
             Panel.MENU -> Panels.menu(p, listOf(
                 Triple(R.drawable.ic_mic, getString(R.string.voice)) { openVoice() },
+                Triple(R.drawable.ic_phrases, getString(R.string.phrases)) { open(Panel.PHRASES) },
+                Triple(R.drawable.ic_text, getString(R.string.text_tools)) { open(Panel.TEXT) },
+                Triple(R.drawable.ic_float, getString(if (prefs.floating) R.string.dock_keyboard else R.string.floating)) { float(!prefs.floating) },
                 Triple(R.drawable.ic_resize, getString(R.string.size)) { open(Panel.SIZE) },
                 Triple(R.drawable.ic_globe, Layouts.NAMES[neighbour(1)].orEmpty()) { nextLanguage(); open(Panel.LETTERS) },
                 Triple(R.drawable.ic_keyboard, getString(R.string.other_keyboard)) { onHoldLanguage() },
@@ -717,6 +963,15 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
         enterIcons()
         lookSoon()
     }
+
+    private val textTools = listOf<Pair<Int, () -> Unit>>(
+        R.string.add_tashkeel to { addTashkeel() },
+        R.string.remove_tashkeel to { change(true, Tidy::plain) },
+        R.string.western_digits to { change(true, Tidy::western) },
+        R.string.eastern_digits to { change(true, Tidy::eastern) },
+        R.string.join_lines to { change(true, Tidy::joined) },
+        R.string.change_case to { change(true, Tidy::nextCase) },
+    )
 
     private val emoji by lazy { assets.open("kb/emoji.txt").bufferedReader().readLines().filter { it.isNotEmpty() }.map { it.split(' ') } }
 
@@ -740,7 +995,7 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         column.addView(status, LinearLayout.LayoutParams(-1, dp(30)))
-        mic = MicButton(this, skin).apply { setOnClickListener { tick(it); micTapped() } }
+        mic = MicButton(this, skin).apply { setOnClickListener { tick(it); micTapped() }; holdToTalk(this) }
         column.addView(FrameLayout(this).apply { addView(mic, FrameLayout.LayoutParams(dp(124), -1, Gravity.CENTER)) }, LinearLayout.LayoutParams(-1, 0, 1f))
         val row = p.row()
         row.addView(p.icon(R.drawable.ic_keyboard, R.string.back_to_keyboard, skin.key) { back() }, p.even(3, 1.3f))
@@ -753,6 +1008,25 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
         column.addView(row, LinearLayout.LayoutParams(-1, dp(52)))
         show()
         return column
+    }
+
+    /** A tap starts or stops; a finger that stays writes until it lifts. */
+    @SuppressLint("ClickableViewAccessibility") // a click still does both, one at a time
+    private fun holdToTalk(v: View) {
+        var since = 0L
+        var started = false
+        v.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    since = SystemClock.uptimeMillis()
+                    started = speaking.state == Speaking.State.IDLE && micAllowed()
+                    if (started) { tick(v); listen() }
+                }
+                MotionEvent.ACTION_UP -> if (!started) v.performClick() else if (SystemClock.uptimeMillis() - since > 500) speaking.stop()
+                MotionEvent.ACTION_CANCEL -> if (started) speaking.stop()
+            }
+            true
+        }
     }
 
     private fun deleteKey(p: Parts) = p.icon(R.drawable.ic_backspace, R.string.delete, p.skin.key) {}.also(::repeating)
@@ -782,5 +1056,15 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
         })
     }
 
-    private companion object { const val SHIFTED = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON }
+    companion object {
+        private const val SHIFTED = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+        /** How long a big change can be taken back from the bar. */
+        private const val BACK = 8000L
+        /** Where the app leaves the pinned texts of a backup. */
+        const val PINS = "keyboard/pins-in.json"
+        private val COMBINED = mapOf(
+            Act.LEFT to KeyEvent.KEYCODE_DPAD_LEFT, Act.RIGHT to KeyEvent.KEYCODE_DPAD_RIGHT, Act.UP to KeyEvent.KEYCODE_DPAD_UP, Act.DOWN to KeyEvent.KEYCODE_DPAD_DOWN,
+            Act.TAB to KeyEvent.KEYCODE_TAB, Act.ENTER to KeyEvent.KEYCODE_ENTER, Act.DELETE to KeyEvent.KEYCODE_DEL, Act.ESC to KeyEvent.KEYCODE_ESCAPE, Act.SPACE to KeyEvent.KEYCODE_SPACE,
+        )
+    }
 }

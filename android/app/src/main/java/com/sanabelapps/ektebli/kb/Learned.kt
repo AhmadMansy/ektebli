@@ -80,6 +80,15 @@ class Learned(private val file: File) {
         pairCount = pairs.values.sumOf { it.size }
     }
 
+    /** Takes in the words of a backup. */
+    @Synchronized
+    fun merge(other: File) {
+        val more = Learned(other)
+        for ((k, w) in more.words) words.getOrPut(k) { Word(w.form, 0) }.let { it.count = maxOf(it.count, w.count) }
+        for ((a, n) in more.pairs) { val mine = pairs.getOrPut(a) { HashMap() }; for ((b, c) in n) if (mine.put(b, maxOf(c, mine[b] ?: 0)) == null) pairCount++ }
+        dirty = true
+    }
+
     @Synchronized
     fun save() {
         if (!dirty) return

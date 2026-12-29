@@ -27,87 +27,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 
-/**
- * Fingers on the real keyboard, in a real field: `gradlew connectedDebugAndroidTest`. Only on an emulator:
- * it makes Ektebli the keyboard and empties its learned words and copied texts.
- */
 @RunWith(AndroidJUnit4::class)
-class TypingTest {
-    private val ins = InstrumentationRegistry.getInstrumentation()
-    private val ui = ins.uiAutomation
-    private val ctx = ins.targetContext
-    private var scenario: ActivityScenario<TestField>? = null
-    private val prose = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-
-    private fun sh(c: String) = ParcelFileDescriptor.AutoCloseInputStream(ui.executeShellCommand(c)).use { it.readBytes().decodeToString() }
-
-    @Before
-    fun setUp() {
-        assertTrue("only on an emulator", sh("getprop ro.kernel.qemu").trim() == "1" || sh("getprop ro.boot.qemu").trim() == "1")
-        ui.serviceInfo = ui.serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
-        sh("am kill com.sanabelapps.ektebli:keyboard")
-        File(ctx.filesDir, "clips.bin").delete()
-        Prefs(ctx).apply { langs = listOf("ar", "en"); lang = "en"; hidden = emptySet(); forget = true; arabic = "ektebli"; emoji = emptyList(); tone = 0 }
-        sh("settings put secure show_ime_with_hard_keyboard 1") // an emulator has a real keyboard
-        sh("ime enable com.sanabelapps.ektebli/.VoiceKeyboard")
-        sh("ime set com.sanabelapps.ektebli/.VoiceKeyboard")
-    }
-
-    @After
-    fun tearDown() { scenario?.close(); sh("settings delete secure autofill_service") }
-
-    private fun open(type: Int = prose, options: Int = 0, fill: String? = null) {
-        scenario?.close()
-        scenario = ActivityScenario.launch(Intent(ctx, TestField::class.java).putExtra("type", type).putExtra("options", options).putExtra("fill", fill))
-        // until it has slid into place
-        var last = 0f
-        wait("a resting keyboard") { val y = middle(key("Space")).second; (y == last).also { last = y; SystemClock.sleep(120) }.takeIf { it } }
-    }
-
-    private fun text(): String { var t = ""; scenario!!.onActivity { t = it.field.text.toString() }; return t }
-
-    private fun <T : Any> wait(what: String, ms: Long = 8000, f: () -> T?): T {
-        val end = SystemClock.uptimeMillis() + ms
-        while (true) {
-            f()?.let { return it }
-            if (SystemClock.uptimeMillis() > end) throw AssertionError("no $what; field: “${runCatching { text() }.getOrNull()}”; keyboard: ${all().mapNotNull { it.contentDescription ?: it.text }}")
-            SystemClock.sleep(40)
-        }
-    }
-
-    private fun becomes(want: String) = wait("“$want”") { if (text() == want) true else null }
-
-    private fun all(): List<AccessibilityNodeInfo> {
-        val out = ArrayList<AccessibilityNodeInfo>()
-        fun add(n: AccessibilityNodeInfo?) { n ?: return; out += n; for (i in 0 until n.childCount) add(n.getChild(i)) }
-        ui.windows.filter { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }.forEach { add(it.root) }
-        return out
-    }
-
-    private fun seen(name: String) = all().firstOrNull { n -> (n.contentDescription?.toString() ?: n.text?.toString()).equals(name, ignoreCase = true) && n.isVisibleToUser }
-    private fun key(name: String) = wait("key $name") { seen(name) }
-    private fun middle(n: AccessibilityNodeInfo) = Rect().also(n::getBoundsInScreen).let { it.exactCenterX() to it.exactCenterY() }
-
-    private fun touch(action: Int, down: Long, x: Float, y: Float) {
-        val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0).apply { source = InputDevice.SOURCE_TOUCHSCREEN }
-        ui.injectInputEvent(e, true)
-        e.recycle()
-    }
-
-    /** Down on a key, [dx] pixels sideways, up. [hold]: rest before moving. */
-    private fun finger(name: String, hold: Long = 0, dx: Float = 0f) {
-        val (x, y) = middle(key(name))
-        val t = SystemClock.uptimeMillis()
-        touch(MotionEvent.ACTION_DOWN, t, x, y)
-        if (hold > 0) SystemClock.sleep(hold)
-        if (dx != 0f) for (i in 1..12) { touch(MotionEvent.ACTION_MOVE, t, x + dx * i / 12, y); SystemClock.sleep(12) }
-        touch(MotionEvent.ACTION_UP, t, x + dx, y)
-    }
-
-    private fun type(s: String) { for (c in s) finger(if (c == ' ') "Space" else c.toString()) }
-    private val density get() = ctx.resources.displayMetrics.density
-    private fun words() = File(ctx.filesDir, "keyboard/words.tsv").let { if (it.exists()) it.readText() else "" }
-
+class TypingTest : Fingers() {
     @Test
     fun tapsWriteAndCorrect() {
         open()

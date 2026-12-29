@@ -85,6 +85,14 @@ class Words(lines: Sequence<String>, private val near: Set<Int> = emptySet()) {
         return best
     }
 
+    /** How common the commonest word with the folded form [key] is. */
+    fun keyWeight(key: String): Float {
+        var best = 0f
+        var i = from(key)
+        while (i < keys.size && keys[i] == key) best = max(best, weight[i++])
+        return best
+    }
+
     /** Where keys that start with [prefix] begin. */
     fun from(prefix: String, start: Int = 0, end: Int = keys.size): Int {
         var lo = start

@@ -9,6 +9,7 @@ import android.view.View
 import android.view.inputmethod.InputConnection
 import com.sanabelapps.ektebli.asr.Dictation
 import com.sanabelapps.ektebli.kb.Erase
+import com.sanabelapps.ektebli.kb.Heard
 import com.sanabelapps.ektebli.kb.Skin
 import com.sanabelapps.ektebli.kb.Spoken
 
@@ -20,6 +21,8 @@ class Speaking(private val ctx: Context, private val desk: Desk, private val scr
         fun show(state: State)
         fun level(level: Float)
         fun failed()
+        /** Android gives another app the sound. */
+        fun muted(muted: Boolean) {}
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -29,6 +32,7 @@ class Speaking(private val ctx: Context, private val desk: Desk, private val scr
         private set
     private var ear: Ear? = null
     private var spoken = Spoken(false)
+    private var heard = Heard(emptyList(), false)
     private var composing = ""
     private val said = StringBuilder() // what this dictation wrote before the cursor
     private var typed = false // the engine's next text brings its own space
@@ -48,8 +52,10 @@ class Speaking(private val ctx: Context, private val desk: Desk, private val scr
             if (ear !== this) return
             if (cleared()) return if (state == State.LISTENING) restart() else forget()
             if (state == State.LISTENING) resetPause()
-            write(commit, partial)
+            if (heard.idle) write(commit, partial) else write(heard.fix(commit), heard.fix(partial))
         }
+
+        override fun onMuted(muted: Boolean) { if (ear === this && state == State.LISTENING) screen.muted(muted) }
 
         override fun onEnd(whole: String?, error: String?) {
             if (ear !== this) return
@@ -61,6 +67,7 @@ class Speaking(private val ctx: Context, private val desk: Desk, private val scr
     fun listen() {
         forget()
         obeyCommands()
+        heard = Heard(desk.prefs.names, desk.prefs.on("fillers"), desk::common)
         val e = Ear()
         ear = e
         state = State.LISTENING

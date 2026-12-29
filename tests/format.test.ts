@@ -13,6 +13,8 @@ const note = {
   state: "DONE",
   created: 0,
   seconds: 0,
+  pinned: false,
+  tags: [] as string[],
 } as const;
 
 beforeEach(() => setLang("ar"));

@@ -16,6 +16,8 @@ interface Desk {
     fun offer(items: List<Strip.Item>)
     /** Something changed: look again at the text before the cursor. */
     fun lookSoon()
+    /** An ordinary word, which speech recognition need not take for a name. */
+    fun common(word: String) = false
 }
 
 inline fun InputConnection.batch(f: (InputConnection) -> Unit) {

@@ -20,4 +20,7 @@ internal object Native {
     @JvmStatic external fun fileFree(h: Long)
 
     @JvmStatic external fun detectLanguage(lid: String, vad: String, pcm: FloatArray, n: Int, candidates: String): String
+
+    /** Arabic text with tashkeel added; slow for long text, so not on the main thread. */
+    @JvmStatic external fun tashkeel(text: String): String
 }

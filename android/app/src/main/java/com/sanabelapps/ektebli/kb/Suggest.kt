@@ -77,6 +77,8 @@ class Suggest(private val open: (String) -> BufferedReader) {
                 val s = h.score + (own?.bonus(h.word, previous) ?: 0f) - (if (l == home) 0f else 1f)
                 scores[h.word] = maxOf(scores[h.word] ?: -100f, s)
             }
+            // attached parts help where the list itself knows little
+            if (lang == "ar" && scores.values.none { it > 5.5f }) words["ar"]?.let { l -> for (h in Stems.search(word, l)) scores[h.word] = maxOf(scores[h.word] ?: -100f, h.score) }
             for ((w, n) in own?.startingWith(word).orEmpty()) scores[w] = maxOf(scores[w] ?: 0f, 4f + own!!.bonus(w, previous) + minOf(n, 10) * 0.1f)
             for ((w, s) in scores) usual.indexOf(w).let { if (it >= 0) scores[w] = s + 1.2f - 0.1f * it }
         }
@@ -112,6 +114,28 @@ class Suggest(private val open: (String) -> BufferedReader) {
     private fun loan(word: String): String? {
         if (word.length < 4 || (words["ar"]?.weight(word) ?: 0f) >= 4.8f) return null
         return loans?.search(word, 1)?.firstOrNull { it.weight >= 3.3f && it.score >= 3f && it.word.length >= 4 }?.word
+    }
+
+    /** In one of the loaded lists, often enough to be meant. */
+    fun common(word: String) = words.values.any { it.weight(word) >= 3.5f }
+
+    /**
+     * For Android's spell checker: null when [word] is fine or simply unknown, else what was probably meant. Careful
+     * on purpose: a red line under a right word is worse than none under a wrong one.
+     */
+    fun judge(word: String, o: Options): List<String>? {
+        if (word.length < 3 || word.any { it.isDigit() } || word == word.uppercase() && !isArabic(word)) return null
+        if (learned?.knows(word) == true || word.lowercase() in o.shortcuts) return null
+        if (isArabic(word)) {
+            MISTAKES[fold(word)]?.let { return listOf(it) }
+            val list = words["ar"] ?: return null
+            if (list.keyWeight(fold(word)) > 0f || Stems.known(word, list) || loan(word) != null) return null
+            return list.search(word, 6).filter { it.whole && it.cost <= 0.8f && it.weight >= 4.5f }.map { it.word }.ifEmpty { null }
+        }
+        val all = together(of(word, o), o).mapNotNull { words[it] }
+        if (all.isEmpty() || all.any { it.find(word) != null }) return null
+        if (word[0].isUpperCase() && word.drop(1).none { it.isUpperCase() }) return null // a name
+        return all[0].search(word, 6).filter { it.whole && it.weight >= 3f && it.word.lowercase() !in o.hidden }.map { matchCase(word, it.word) }.ifEmpty { null }
     }
 
     /** Common mistakes of two words, or of one that should be two. */

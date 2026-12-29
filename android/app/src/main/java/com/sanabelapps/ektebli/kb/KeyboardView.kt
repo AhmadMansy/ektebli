@@ -80,6 +80,17 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
     /** A swipe over the space bar also changes the language, instead of moving the cursor. */
     var swipeLanguage = false
     var preview = true
+    /** Size of the letters and of the gaps, 1 being the usual. */
+    var letterSize = 1f
+        set(v) { field = v; invalidate() }
+    var gap = 1f
+        set(v) { if (field != v) { field = v; arrange() } }
+    /** Where the finger lands on each key; null: don't learn it. [tag] tells one arrangement of keys from another. */
+    var thumb: Thumb? = null
+    var tag = ""
+    /** Ctrl and Alt wait for the next key. */
+    var held = emptySet<Act>()
+        set(v) { if (field != v) { field = v; invalidate() } }
 
     private val density = resources.displayMetrics.density
     private val scaled = density * resources.configuration.fontScale.coerceIn(0.9f, 1.15f)
@@ -111,8 +122,8 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
         val side = 2 * density
         val w = width - 2 * side
         val h = height.toFloat() / layout.rows.size
-        val gx = 1.5f * density
-        val gy = 4f * density
+        val gx = 1.5f * density * gap
+        val gy = (1.5f + 2.5f * gap) * density
         layout.rows.forEachIndexed { r, row ->
             val unit = w / row.sumOf { it.weight.toDouble() }.toFloat()
             var x = side
@@ -141,7 +152,11 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
         if (boxes.isEmpty()) return null
         val row = (y / (height.toFloat() / layout.rows.size)).toInt().coerceIn(0, layout.rows.size - 1)
         val mid = (row + 0.5f) * height / layout.rows.size
-        return boxes.filter { mid in it.hit.top..it.hit.bottom }.minByOrNull { if (x < it.hit.left) it.hit.left - x else if (x > it.hit.right) x - it.hit.right else 0f }
+        return boxes.filter { mid in it.hit.top..it.hit.bottom }.minByOrNull {
+            // between two letters, the edge lies where this person's finger tends to part them
+            val by = if (layout.letters && it.key.act == null) (thumb?.shift(tag + it.key.label) ?: 0f) * it.hit.width() else 0f
+            abs(x - by - it.hit.centerX()) - it.hit.width() / 2
+        }
     }
 
     // ---- fingers
@@ -259,9 +274,12 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
             t.steering && t.sliding -> {}
             t.steering && next.isNotEmpty() -> { t.done = true; on.onSwipeLanguage(true) }
             t.sliding && k.act == Act.DELETE -> if (!t.blind) on.onErased(t.words > 0)
-            k.act == Act.DELETE && t.repeats == 0 -> run(k)
+            k.act == Act.DELETE && t.repeats == 0 -> { thumb?.wrong(); run(k) }
             t.sliding || k.act?.repeats == true -> {}
-            else -> run(k)
+            else -> {
+                if (k.act == null && layout.letters && t.box.hit.contains(t.x, t.box.hit.centerY())) thumb?.tapped(tag + k.label, (t.x - t.box.hit.centerX()) / t.box.hit.width())
+                run(k)
+            }
         }
     }
 
@@ -291,7 +309,7 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
         val down = touches.values.filter { !it.done && !it.gliding }.map { it.box }
         for (b in boxes) {
             val k = b.key
-            val lit = k.act == Act.SELECT && selecting
+            val lit = k.act == Act.SELECT && selecting || k.act in held
             val strong = lit || k.act == Act.ENTER && !skin.classic
             paint.color = if (strong) skin.pen else if (k.dim) skin.dim else skin.key
             c.drawRoundRect(b.face, skin.radius * density, skin.radius * density, paint)
@@ -329,7 +347,7 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
                 continue
             }
             val s = label(k).let { if (it.length == 1 && it[0].category == CharCategory.NON_SPACING_MARK) "ـ$it" else it }.ifEmpty { if (k.act == Act.SPACE) "" else if (k.say != 0) context.getString(k.say) else "" }
-            val size = if (k.act == Act.SPACE) 13f else if (k.act != null) 14f else if (layout.letters) 22f else if (k.weight > 1.5f) 26f else 21f
+            val size = if (k.act == Act.SPACE) 13f else if (k.act != null) 14f else if (layout.letters) 22f * letterSize else if (k.weight > 1.5f) 26f else 21f
             text.typeface = if (k.act != null && k.act != Act.SPACE) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             text.textSize = minOf(size * scaled, b.face.height() * 0.62f)
             val room = b.face.width() - 4 * density

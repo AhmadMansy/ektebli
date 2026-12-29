@@ -194,3 +194,11 @@ extern "system" fn Java_com_sanabelapps_ektebli_asr_Native_detectLanguage(
         java(env, &found.map_or(String::new(), |(lang, _)| lang))
     }) as jstring
 }
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_sanabelapps_ektebli_asr_Native_tashkeel(mut env: JNIEnv, _: JClass, text: JString) -> jstring {
+    guard(&mut env, |env| {
+        let text = string(env, &text)?;
+        java(env, &crate::tashkeel::add_marks(&text))
+    }) as jstring
+}

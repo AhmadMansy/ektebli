@@ -3,6 +3,7 @@
 
 #[cfg(target_os = "android")]
 mod android;
+pub mod tashkeel;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
