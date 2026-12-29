@@ -11,7 +11,7 @@ test("record a note, edit it, find it, delete it", async ({ page }) => {
   await open(page);
   await shot(page, "home-ar");
   await page.getByRole("button", { name: "سجّل ملاحظة" }).click();
-  await expect(page.locator("mark")).toContainText("المستخدم", { timeout: 9000 });
+  await expect(page.locator("mark")).toContainText("يتكتب لوحده", { timeout: 9000 });
   await shot(page, "record-ar");
   await page.getByRole("button", { name: "تم" }).click();
   await expect(page.locator(".paper textarea")).toHaveValue(/يتكتب لوحده/);

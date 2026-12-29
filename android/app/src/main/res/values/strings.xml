@@ -70,4 +70,7 @@
     <string name="theme_dark">Dark</string>
     <string name="theme_black">Black</string>
     <string name="keyboard_letters">Ektebli</string>
+    <string name="hide">Hide the keyboard</string>
+    <string name="theme_classic">Classic</string>
+    <string name="other_keyboard">Another keyboard</string>
 </resources>

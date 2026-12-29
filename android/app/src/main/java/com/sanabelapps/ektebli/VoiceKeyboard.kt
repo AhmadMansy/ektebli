@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.icu.text.BreakIterator
 import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
 import android.annotation.SuppressLint
@@ -67,7 +68,7 @@ import java.util.concurrent.Executors
  */
 class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
     private enum class State { IDLE, LISTENING, FINISHING }
-    private enum class Panel { LETTERS, SYMBOLS, SYMBOLS2, NUMPAD, CONTROL, CLIPS, EMOJI, SIZE, VOICE }
+    private enum class Panel { LETTERS, SYMBOLS, SYMBOLS2, NUMPAD, CONTROL, CLIPS, EMOJI, MENU, SIZE, VOICE }
 
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
@@ -333,17 +334,20 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
 
     private val dictionaries = ConcurrentHashMap<String, Words>()
     @Volatile private var learned: Learned? = null
+    private var nearFor = ""
     private var shortcuts = emptyMap<String, String>()
 
     private fun loadWords() {
         val lang = prefs.lang
+        val arabic = prefs.arabic
+        if (arabic != nearFor) { nearFor = arabic; dictionaries.remove("ar") } // other keys are neighbours now
         shortcuts = prefs.shortcuts.mapKeys { it.key.lowercase() }
         // the app can empty this file ("forget my words"): then what is in memory goes too
         val file = File(filesDir, "keyboard/words.tsv")
         if (prefs.forget) { prefs.forget = false; file.delete(); learned = null }
         if (learned == null) learned = Learned(file)
         if (!dictionaries.containsKey(lang)) worker.execute {
-            if (!dictionaries.containsKey(lang)) dictionaries[lang] = assets.open("kb/$lang.txt").bufferedReader().useLines { Words(it, Layouts.near(lang)) }
+            if (!dictionaries.containsKey(lang)) dictionaries[lang] = assets.open("kb/$lang.txt").bufferedReader().useLines { Words(it, Layouts.near(lang, arabic)) }
             main.post { lookSoon() }
         }
     }
@@ -516,6 +520,7 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
             Act.ABC -> open(Panel.LETTERS)
             Act.SYM -> open(Panel.SYMBOLS)
             Act.SYM2 -> open(Panel.SYMBOLS2)
+            Act.VOICE -> openVoice()
             Act.NUMPAD -> open(Panel.NUMPAD)
             Act.UNDO -> press(KeyEvent.KEYCODE_Z, KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON)
             Act.REDO -> press(KeyEvent.KEYCODE_Z, KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON or SHIFTED)
@@ -527,8 +532,8 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
             Act.WORD -> selectWord()
             Act.UP -> go(KeyEvent.KEYCODE_DPAD_UP)
             Act.DOWN -> go(KeyEvent.KEYCODE_DPAD_DOWN)
-            Act.LEFT -> go(KeyEvent.KEYCODE_DPAD_LEFT)
-            Act.RIGHT -> go(KeyEvent.KEYCODE_DPAD_RIGHT)
+            Act.LEFT -> onSlide(-1)
+            Act.RIGHT -> onSlide(1)
             Act.HOME -> go(KeyEvent.KEYCODE_MOVE_HOME)
             Act.END -> go(KeyEvent.KEYCODE_MOVE_END)
             Act.WORD_LEFT -> go(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON)
@@ -579,6 +584,27 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
         press(code, if (selecting) meta or SHIFTED else meta)
     }
 
+    /**
+     * Moves the cursor that many characters to the right, or to the left if negative. Not with arrow keys: in an
+     * Arabic app they run backwards through English text. False: this field or a selection needs the keys.
+     */
+    private fun step(steps: Int): Boolean {
+        val ic = currentInputConnection ?: return true
+        if (selecting || input() == InputType.TYPE_NULL) return false
+        val at = selection(ic) ?: return false
+        if (at.first != at.second) return false
+        fix = null; glided = emptyList(); autoSpace = false
+        val forward = (steps > 0) != rtl(ic)
+        val n = kotlin.math.abs(steps)
+        val text = (if (forward) ic.getTextAfterCursor(n * 16, 0) else ic.getTextBeforeCursor(n * 16, 0))?.toString() ?: return false
+        // whole characters: never into the middle of an emoji or between a letter and its tashkeel
+        val chars = BreakIterator.getCharacterInstance().apply { setText(text) }
+        var to = if (forward) chars.first() else chars.last()
+        for (k in 1..n) { val x = if (forward) chars.next() else chars.previous(); if (x == BreakIterator.DONE) break; to = x }
+        val by = if (forward) to else to - text.length
+        return by == 0 || ic.setSelection(at.first + by, at.first + by)
+    }
+
     private fun atEdge(code: Int): Boolean {
         val ic = currentInputConnection ?: return true
         if (input() == InputType.TYPE_NULL) return false // a terminal: arrows are its business
@@ -621,7 +647,10 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
         return if (selStart >= 0) minOf(selStart, selEnd) to maxOf(selStart, selEnd) else null
     }
 
-    override fun onSlide(steps: Int) = repeat(kotlin.math.abs(steps)) { go(if (steps > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT) }
+    override fun onSlide(steps: Int) {
+        if (step(steps)) return
+        repeat(kotlin.math.abs(steps)) { go(if (steps > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT) }
+    }
 
     override fun onDeleteWord() {
         fix = null; glided = emptyList()
@@ -636,9 +665,12 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
 
     override fun onHoldLanguage() = getSystemService(InputMethodManager::class.java).showInputMethodPicker()
 
-    private fun nextLanguage() {
-        val l = prefs.langs
-        prefs.lang = l[(l.indexOf(prefs.lang) + 1) % l.size]
+    override fun onSwipeLanguage(forward: Boolean) = nextLanguage(if (forward) 1 else -1)
+
+    private fun neighbour(by: Int) = prefs.langs.let { it[(it.indexOf(prefs.lang) + by + it.size) % it.size] }
+
+    private fun nextLanguage(by: Int = 1) {
+        prefs.lang = neighbour(by)
         langKey?.text = label(prefs.lang)
         glided = emptyList()
         loadWords()
@@ -765,19 +797,20 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
         val column = p.column()
         val strip = Strip(
             p,
+            { requestHideSelf(0) },
             listOf(
-                Triple(R.drawable.ic_control, R.string.control) { toggle(Panel.CONTROL) },
-                Triple(R.drawable.ic_numpad, R.string.numpad) { toggle(Panel.NUMPAD) },
-                Triple(R.drawable.ic_clipboard, R.string.clipboard) { toggle(Panel.CLIPS) },
                 Triple(R.drawable.ic_emoji, R.string.emoji) { toggle(Panel.EMOJI) },
+                Triple(R.drawable.ic_123, R.string.numpad) { toggle(Panel.NUMPAD) },
+                Triple(R.drawable.ic_control, R.string.control) { toggle(Panel.CONTROL) },
+                Triple(R.drawable.ic_clipboard, R.string.clipboard) { toggle(Panel.CLIPS) },
                 Triple(R.drawable.ic_mic, R.string.voice) { if (panel == Panel.VOICE) back() else openVoice() },
-                Triple(R.drawable.ic_resize, R.string.size) { toggle(Panel.SIZE) },
-                Triple(R.drawable.ic_settings, R.string.keyboard_settings) { openApp() },
+                Triple(R.drawable.ic_menu, R.string.tools) { toggle(Panel.MENU) },
             ),
             ::picked, ::heldSuggestion,
         ).also { strip = it }
-        column.addView(strip, LinearLayout.LayoutParams(-1, dp(42)))
-        val height = dp((if (wide()) 42 else 52) * (if (numberRow()) 5 else 4)) * prefs.height / 100
+        column.addView(strip, LinearLayout.LayoutParams(-1, dp(38)))
+        strip.setBackgroundColor(skin.strip)
+        val height = dp((if (wide()) 42 else 49) * (if (numberRow()) 5 else 4)) * prefs.height / 100
         val body = FrameLayout(this).also { body = it }
         column.addView(body, LinearLayout.LayoutParams(-1, height))
 
@@ -831,24 +864,31 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
         val p = parts ?: return
         val k = keys ?: return
         status = null; mic = null; langKey = null; enterKey = null
-        val ar = prefs.lang == "ar"
-        val o = Layouts.Options(prefs.lang, numberRow(), prefs.on("eastern") && !secret(), prefs.langs.size > 1, field())
+        val o = Layouts.Options(prefs.lang, numberRow(), prefs.on("eastern") && !secret(), prefs.langs.size > 1, field(), prefs.arabic)
         val layout = when (next) {
             Panel.LETTERS -> Layouts.letters(o)
             Panel.SYMBOLS -> Layouts.symbols(o, false)
             Panel.SYMBOLS2 -> Layouts.symbols(o, true)
-            Panel.NUMPAD -> Layouts.numpad(ar)
-            Panel.CONTROL -> Layouts.control(ar)
+            Panel.NUMPAD -> Layouts.numpad()
+            Panel.CONTROL -> Layouts.control()
             else -> null
         }
         val back = { open(Panel.LETTERS); lookSoon() }
         val view = if (layout != null) k.apply {
             this.layout = layout
             glide = prefs.on("glide") && !secret()
+            this.next = if (prefs.langs.size > 1 && !prefs.on("cursor")) neighbour(1).replaceFirstChar(Char::uppercaseChar) else ""
             preview = prefs.on("preview") && !secret()
         } else when (next) {
             Panel.CLIPS -> Panels.clips(p, clips, prefs.on("clips"), abc(), ::write, back)
             Panel.EMOJI -> Panels.emoji(p, prefs, emoji, abc(), ::write, deleteKey(p), back)
+            Panel.MENU -> Panels.menu(p, listOf(
+                Triple(R.drawable.ic_mic, getString(R.string.voice)) { openVoice() },
+                Triple(R.drawable.ic_resize, getString(R.string.size)) { open(Panel.SIZE) },
+                Triple(R.drawable.ic_globe, Layouts.NAMES[neighbour(1)].orEmpty()) { nextLanguage(); open(Panel.LETTERS) },
+                Triple(R.drawable.ic_keyboard, getString(R.string.other_keyboard)) { onHoldLanguage() },
+                Triple(R.drawable.ic_settings, getString(R.string.keyboard_settings)) { openApp() },
+            ))
             Panel.SIZE -> Panels.size(p, prefs, abc(), ::rebuild, back)
             else -> voice(p)
         }

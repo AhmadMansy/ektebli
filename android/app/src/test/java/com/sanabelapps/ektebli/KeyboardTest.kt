@@ -123,6 +123,15 @@ class KeyboardTest {
     }
 
     @Test
+    fun everyArabicOrderHasEveryLetter() {
+        for (order in Prefs.ARABIC) {
+            val keys = Layouts.letters(Layouts.Options("ar", true, true, true, arabic = order)).rows.flatten()
+            val all = keys.flatMap { listOf(it.label) + it.alts }
+            for (c in "ابتثجحخدذرزسشصضطظعغفقكلمنهويءأإآؤئةى") assertTrue("$order $c", "$c" in all)
+        }
+    }
+
+    @Test
     fun glides() {
         val rnd = Random(7)
         for ((lang, words, list) in listOf(

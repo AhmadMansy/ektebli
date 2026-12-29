@@ -54,15 +54,17 @@ export function createDemo(): EktebliPlugin {
       learn: true,
       clips: true,
       numberRow: true,
-      eastern: false,
+      eastern: true,
       capitals: true,
       period: true,
       preview: true,
       vibrate: true,
       sound: false,
+      cursor: true,
     },
     shortcuts: {},
-    theme: "auto",
+    arabic: "asus",
+    theme: "classic",
   };
   const listeners: { [K in keyof Events]?: ((e: Events[K]) => void)[] } = {};
   const emit = <K extends keyof Events>(k: K, e: Events[K]) => {

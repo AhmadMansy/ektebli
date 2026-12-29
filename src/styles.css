@@ -583,3 +583,7 @@ progress::-webkit-progress-value {
   background: var(--card);
   resize: none;
 }
+[dir="rtl"] textarea:placeholder-shown,
+[dir="rtl"] .shortcut-form input:placeholder-shown {
+  direction: rtl;
+}

@@ -507,7 +507,9 @@ async function keyboardOptions(): Promise<HTMLElement[]> {
     toast(t("kbForgotten"));
   };
 
+  const orders = { asus: "arabicAsus", android: "arabicAndroid", wide: "arabicWide" } as const;
   const themes = {
+    classic: "themeClassic",
     auto: "themeAuto",
     light: "themeLight",
     dark: "themeDark",
@@ -521,7 +523,19 @@ async function keyboardOptions(): Promise<HTMLElement[]> {
       ["glide", "kbGlide", "kbGlideNote"],
       ["capitals", "kbCapitals"],
       ["period", "kbPeriod"],
+      ["cursor", "kbCursor", "kbCursorNote"],
     ),
+    h("h2", {}, t("kbArabic")),
+    chips(
+      Object.keys(orders),
+      () => o.arabic,
+      (v) => {
+        o.arabic = v as typeof o.arabic;
+        void native.setKeyboardOptions({ arabic: o.arabic });
+      },
+      (v) => t(orders[v as typeof o.arabic]),
+    ),
+    h("p", {}, t("kbArabicNote")),
     h("h2", {}, t("kbShortcuts")),
     h("p", {}, t("kbShortcutsNote")),
     list,

@@ -189,7 +189,7 @@ class EktebliPlugin : Plugin() {
         for (k in Prefs.SWITCHES.keys) switches.put(k, prefs.on(k))
         val shortcuts = JSObject()
         for ((k, v) in prefs.shortcuts) shortcuts.put(k, v)
-        call.resolve(JSObject().put("switches", switches).put("shortcuts", shortcuts).put("theme", prefs.theme))
+        call.resolve(JSObject().put("switches", switches).put("shortcuts", shortcuts).put("theme", prefs.theme).put("arabic", prefs.arabic))
     }
 
     @PluginMethod
@@ -197,6 +197,7 @@ class EktebliPlugin : Plugin() {
         call.getObject("switches")?.let { o -> for (k in o.keys()) prefs.set(k, o.getBoolean(k)) }
         call.getObject("shortcuts")?.let { o -> prefs.shortcuts = o.keys().asSequence().associateWith { o.getString(it).orEmpty() } }
         call.getString("theme")?.let { prefs.theme = it }
+        call.getString("arabic")?.let { prefs.arabic = it }
         call.resolve()
     }
 

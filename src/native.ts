@@ -43,13 +43,16 @@ export type KeyboardSwitch =
   | "period"
   | "preview"
   | "vibrate"
-  | "sound";
+  | "sound"
+  | "cursor";
 
 export interface KeyboardOptions {
   switches: Record<KeyboardSwitch, boolean>;
   /** Short text -> what it becomes. */
   shortcuts: Record<string, string>;
-  theme: "auto" | "light" | "dark" | "black";
+  /** The order of the Arabic letters. */
+  arabic: "asus" | "android" | "wide";
+  theme: "classic" | "auto" | "light" | "dark" | "black";
 }
 
 export interface Events {

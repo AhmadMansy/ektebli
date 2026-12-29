@@ -49,8 +49,12 @@ class Prefs(ctx: Context) {
         get() = p.getInt("kb.hand", 0)
         set(v) = edit { putInt("kb.hand", v) }
     var theme: String
-        get() = p.getString("kb.theme", null)?.takeIf { it in THEMES } ?: "auto"
+        get() = p.getString("kb.theme", null)?.takeIf { it in THEMES } ?: "classic"
         set(v) = edit { putString("kb.theme", v) }
+    /** The order of the Arabic letters: see Layouts. */
+    var arabic: String
+        get() = p.getString("kb.arabic", null)?.takeIf { it in ARABIC } ?: "asus"
+        set(v) = edit { putString("kb.arabic", v) }
     var emoji: List<String>
         get() = p.getString("kb.emoji", null)?.split(' ')?.filter { it.isNotEmpty() }.orEmpty()
         set(v) = edit { putString("kb.emoji", v.take(48).joinToString(" ")) }
@@ -65,10 +69,11 @@ class Prefs(ctx: Context) {
         set(v) = edit { putBoolean("kb.forget", v) }
 
     companion object {
-        val THEMES = listOf("auto", "light", "dark", "black")
+        val ARABIC = listOf("asus", "android", "wide")
+        val THEMES = listOf("classic", "auto", "light", "dark", "black")
         val SWITCHES = mapOf(
-            "suggest" to true, "correct" to true, "glide" to true, "learn" to true, "clips" to true, "numberRow" to true, "eastern" to false,
-            "capitals" to true, "period" to true, "preview" to true, "vibrate" to true, "sound" to false,
+            "suggest" to true, "correct" to true, "glide" to true, "learn" to true, "clips" to true, "numberRow" to true, "eastern" to true,
+            "capitals" to true, "period" to true, "preview" to true, "vibrate" to true, "sound" to false, "cursor" to true,
         )
     }
 }

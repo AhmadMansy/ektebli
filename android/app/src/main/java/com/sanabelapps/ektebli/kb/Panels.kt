@@ -6,7 +6,9 @@ import android.content.res.ColorStateList
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.text.TextUtils
+import android.view.GestureDetector
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
@@ -21,6 +23,8 @@ import com.sanabelapps.ektebli.R
 
 /** Small views in the keyboard's colours. */
 class Parts(val ctx: Context, val skin: Skin, private val tick: (View) -> Unit) {
+    fun feel(v: View) = tick(v)
+
     fun dp(v: Int) = (v * ctx.resources.displayMetrics.density).toInt()
 
     fun icon(image: Int, say: Int, color: Int = 0, tap: () -> Unit) = ImageView(ctx).apply {
@@ -58,7 +62,7 @@ class Parts(val ctx: Context, val skin: Skin, private val tick: (View) -> Unit) 
 
 /** The bar over the keys: suggestions while writing, the tools otherwise. */
 @SuppressLint("ViewConstructor")
-class Strip(private val p: Parts, tools: List<Triple<Int, Int, () -> Unit>>, private val pick: (Item) -> Unit, private val hold: (Item) -> Unit) : LinearLayout(p.ctx) {
+class Strip(private val p: Parts, hide: () -> Unit, tools: List<Triple<Int, Int, () -> Unit>>, private val pick: (Item) -> Unit, private val hold: (Item) -> Unit) : LinearLayout(p.ctx) {
     enum class Kind { WORD, LITERAL, PHRASE, CLIP }
     /** [strong]: what the space bar will write. */
     class Item(val text: String, val kind: Kind = Kind.WORD, val strong: Boolean = false)
@@ -71,9 +75,12 @@ class Strip(private val p: Parts, tools: List<Triple<Int, Int, () -> Unit>>, pri
 
     init {
         isBaselineAligned = false
-        addView(toggle, LayoutParams(p.dp(44), -1))
+        // always there, also while suggestions cover the tools
+        addView(p.icon(R.drawable.ic_hide, R.string.hide, tap = hide).apply { if (p.skin.classic) imageTintList = ColorStateList.valueOf(p.skin.soft) }, LayoutParams(p.dp(50), -1))
+        addView(toggle, LayoutParams(p.dp(40), -1))
         val holder = FrameLayout(p.ctx)
-        for ((image, say, run) in tools) toolRow.addView(p.icon(image, say) { forced = false; update(); run() }, LayoutParams(0, -1, 1f))
+        for ((image, say, run) in tools) toolRow.addView(p.icon(image, say) { forced = false; update(); run() }
+            .apply { if (p.skin.classic) imageTintList = ColorStateList.valueOf(p.skin.soft) }, LayoutParams(0, -1, 1f))
         holder.addView(toolRow, FrameLayout.LayoutParams(-1, -1))
         holder.addView(words, FrameLayout.LayoutParams(-1, -1))
         addView(holder, LayoutParams(0, -1, 1f))
@@ -105,10 +112,13 @@ class Strip(private val p: Parts, tools: List<Triple<Int, Int, () -> Unit>>, pri
         val tools = forced || items.isEmpty()
         toolRow.visibility = if (tools) VISIBLE else GONE
         words.visibility = if (tools) GONE else VISIBLE
+        // no suggestions: the bar is all tools, as in ZenUI
+        toggle.visibility = if (items.isEmpty()) GONE else VISIBLE
         toggle.imageTintList = ColorStateList.valueOf(if (tools) p.skin.pen else p.skin.soft)
     }
 }
 
+@SuppressLint("ClickableViewAccessibility") // whatever a swipe does, a button does too
 object Panels {
     /** Keys that every panel needs to get back to writing. */
     private fun foot(p: Parts, keys: List<View>) = p.row().apply { for (k in keys) addView(k, p.even()) }
@@ -122,22 +132,35 @@ object Panels {
             if (all.isEmpty()) list.addView(p.note(if (on) R.string.clips_empty else R.string.clips_off))
             for (c in all) {
                 val row = p.row()
-                row.background = p.skin.surface(p.skin.key)
+                row.setBackgroundColor(p.skin.key)
                 row.addView(TextView(p.ctx).apply {
-                    text = c.text.take(400)
+                    text = c.text.take(200).replace('\n', ' ')
                     textSize = 15f
-                    maxLines = 3
+                    maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                     setTextColor(p.skin.ink)
                     textDirection = View.TEXT_DIRECTION_FIRST_STRONG
                     setPadding(p.dp(12), p.dp(10), p.dp(4), p.dp(10))
                     background = p.skin.surface(0)
                     setOnClickListener { write(c.text) }
+                    // ZenUI's way to delete: swipe the text to the left
+                    var swiped = false
+                    val swipe = GestureDetector(p.ctx, object : GestureDetector.SimpleOnGestureListener() {
+                        override fun onFling(a: MotionEvent?, b: MotionEvent, vx: Float, vy: Float): Boolean {
+                            swiped = vx < -p.dp(300) && -vx > 2 * kotlin.math.abs(vy)
+                            return swiped
+                        }
+                    })
+                    setOnTouchListener { v, e ->
+                        swipe.onTouchEvent(e)
+                        if (swiped) { v.isPressed = false; clips.remove(c.text); v.post { fill() } }
+                        swiped
+                    }
                 }, LinearLayout.LayoutParams(0, -2, 1f))
                 row.addView(p.icon(if (c.pinned) R.drawable.ic_pinned else R.drawable.ic_pin, if (c.pinned) R.string.unpin else R.string.pin) { clips.pin(c.text); fill() }
                     .apply { if (c.pinned) imageTintList = ColorStateList.valueOf(p.skin.pen) }, LinearLayout.LayoutParams(p.dp(44), p.dp(48)))
                 row.addView(p.icon(R.drawable.ic_close, R.string.delete) { clips.remove(c.text); fill() }, LinearLayout.LayoutParams(p.dp(44), p.dp(48)))
-                list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { setMargins(p.dp(6), p.dp(3), p.dp(6), p.dp(3)) })
+                list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, p.dp(1)) })
             }
         }
         fill()
@@ -191,11 +214,26 @@ object Panels {
         return root
     }
 
+    /** The rest of the tools, with their names. */
+    fun menu(p: Parts, entries: List<Triple<Int, String, () -> Unit>>): View = p.column().apply {
+        for (three in entries.chunked(3)) {
+            val row = p.row()
+            for ((image, name, run) in three) row.addView(p.column().apply {
+                gravity = Gravity.CENTER
+                background = p.skin.surface(0)
+                addView(ImageView(p.ctx).apply { setImageResource(image); imageTintList = ColorStateList.valueOf(p.skin.ink) }, LinearLayout.LayoutParams(p.dp(28), p.dp(28)))
+                addView(TextView(p.ctx).apply { text = name; textSize = 13f; gravity = Gravity.CENTER; setTextColor(p.skin.ink); setPadding(0, p.dp(6), 0, 0) })
+                setOnClickListener { p.feel(it); run() }
+            }, p.even())
+            addView(row, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+    }
+
     fun size(p: Parts, prefs: Prefs, abc: String, changed: () -> Unit, back: () -> Unit): View {
         fun s(id: Int) = p.ctx.getString(id)
-        val on = p.skin.marker
+        val on = if (p.skin.dark) p.skin.marker else 0xFFFFE04A.toInt()
         fun set(f: () -> Unit) = { f(); changed() }
-        val theme = when (prefs.theme) { "light" -> R.string.theme_light; "dark" -> R.string.theme_dark; "black" -> R.string.theme_black; else -> R.string.theme_auto }
+        val theme = when (prefs.theme) { "classic" -> R.string.theme_classic; "light" -> R.string.theme_light; "dark" -> R.string.theme_dark; "black" -> R.string.theme_black; else -> R.string.theme_auto }
         val rows = listOf(
             listOf(
                 p.button(s(R.string.shorter), tap = set { prefs.height -= 5 }),

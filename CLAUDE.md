@@ -9,6 +9,8 @@ Category M3: Capacitor 9 + TypeScript/Vite UI, native Kotlin for everything that
 Keyboard
 - It runs in its own process (`:keyboard`): in the app's process, reading a field of our own web page deadlocks for 2 s. So settings go through `Prefs`, which reloads what the other process wrote.
 - Typed text is committed directly and the word at the cursor is read back; only voice uses composing text.
+- The layout copies the ASUS ZenUI keyboard (Ahmed's old one, from screenshots): key order, held keys, symbols, numpad, control cross, bar order, "classic" theme. Ask before moving keys.
+- Swipe over space: cursor (Ahmed needs it), or language if the "cursor" switch is off. Arabic letter orders: ASUS (default), Android, wide. Hold 1@#: voice.
 - Arabic is suggested, never auto-corrected. Passwords: no suggestions, learning, or clipboard.
 - `assets/kb/*.txt` are committed; `node scripts/build-dicts.mjs` remakes them. Egyptian words: `scripts/egyptian.txt`.
 - `adb shell am force-stop` or a reinstall switches the emulator back to Gboard: `adb shell ime set com.sanabelapps.ektebli/.VoiceKeyboard`.

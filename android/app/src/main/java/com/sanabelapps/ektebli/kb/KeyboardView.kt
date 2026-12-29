@@ -31,6 +31,8 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
         fun onAct(act: Act, repeat: Int)
         /** Slid along the space bar: move the cursor. */
         fun onSlide(steps: Int)
+        /** Swiped over the space bar: another language. */
+        fun onSwipeLanguage(forward: Boolean)
         /** Slid left from the delete key: one more word. */
         fun onDeleteWord()
         /** Held the language key. */
@@ -45,6 +47,7 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
         var lastX = x
         var done = false // already acted; the release means nothing
         var sliding = false
+        var steering = false // the held space bar moves the cursor
         var holding = false // choosing in the pop-up
         var repeats = 0
         val xs = ArrayList<Float>()
@@ -65,6 +68,8 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
     var enterIcon = R.drawable.ic_enter
         set(v) { field = v; invalidate() }
     var glide = false
+    /** The language a swipe over the space bar brings; empty: a swipe moves the cursor. */
+    var next = ""
     var preview = true
 
     private val density = resources.displayMetrics.density
@@ -75,6 +80,7 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
     private var map = Glide.Map(emptyMap())
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = density * 0.7f }
     private val trail = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeWidth = 7 * density; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND; color = skin.pen; alpha = 150
     }
@@ -182,10 +188,10 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
         track(t, x, y)
         when {
             t.holding -> pop.point(x + left(), y + top())
-            k.act == Act.SPACE && layout.rows.size > 0 -> {
+            k.act == Act.SPACE -> {
                 val step = 11 * density
-                if (!t.sliding && abs(x - t.x) > 18 * density) { t.sliding = true; t.lastX = x; removeCallbacks(t.hold) }
-                if (t.sliding) {
+                if (!t.sliding && abs(x - t.x) > 18 * density) { t.sliding = true; t.lastX = x; removeCallbacks(t.hold); if (next.isEmpty()) t.steering = true }
+                if (t.sliding && t.steering) {
                     val n = ((x - t.lastX) / step).toInt()
                     if (n != 0) { t.lastX += n * step; on.onSlide(n) }
                 }
@@ -210,6 +216,8 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
 
     private fun held(t: Touch) {
         val k = t.box.key
+        if (k.act == Act.SPACE) { t.steering = true; on.onPress(k); return }
+        if (k.hold != null) { t.done = true; on.onPress(k); on.onAct(k.hold, 0); return }
         if (k.act == Act.LANG) { t.done = true; on.onHoldLanguage() }
         if (k.act != null || k.alts.isEmpty()) return
         t.holding = true
@@ -224,6 +232,8 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
         when {
             t.holding -> pop.chosen()?.let(on::onText)
             t.gliding -> on.onGlide(t.xs.toFloatArray(), t.ys.toFloatArray(), map)
+            t.sliding && k.act == Act.SPACE && !t.steering -> { val right = t.lastX > t.x; t.done = true; on.onSwipeLanguage(right) }
+            t.steering && t.sliding -> {}
             t.sliding || k.act?.repeats == true -> {}
             else -> run(k)
         }
@@ -242,7 +252,7 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
     override fun onDetachedFromWindow() { release(); super.onDetachedFromWindow() }
 
     private fun cased(s: String) = if (layout.letters && shift != Shift.OFF && s.length <= 2 && s != "ß") s.uppercase() else s
-    private fun label(k: Key) = cased(k.label)
+    private fun label(k: Key) = if (k.act == null) cased(k.label) else k.label
 
     private fun left(): Float { val a = IntArray(2); val b = IntArray(2); getLocationInWindow(a); pop.getLocationInWindow(b); return (a[0] - b[0]).toFloat() }
     private fun top(): Float { val a = IntArray(2); val b = IntArray(2); getLocationInWindow(a); pop.getLocationInWindow(b); return (a[1] - b[1]).toFloat() }
@@ -255,10 +265,14 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
         for (b in boxes) {
             val k = b.key
             val lit = k.act == Act.SELECT && selecting
-            val strong = k.act == Act.ENTER || lit
+            val strong = lit || k.act == Act.ENTER && !skin.classic
             paint.color = if (strong) skin.pen else if (k.dim) skin.dim else skin.key
-            c.drawRoundRect(b.face, 7 * density, 7 * density, paint)
-            if (b in down) { paint.color = skin.press; c.drawRoundRect(b.face, 7 * density, 7 * density, paint) }
+            c.drawRoundRect(b.face, skin.radius * density, skin.radius * density, paint)
+            if (skin.outline != 0) {
+                line.color = skin.outline
+                c.drawRoundRect(b.face, skin.radius * density, skin.radius * density, line)
+            }
+            if (b in down) { paint.color = skin.press; c.drawRoundRect(b.face, skin.radius * density, skin.radius * density, paint) }
             val ink = if (strong) skin.onPen else skin.ink
             val icon = when (k.act) {
                 Act.ENTER -> enterIcon
@@ -273,9 +287,16 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
                 d.setTint(if (k.act == Act.SHIFT && shift != Shift.OFF) skin.pen else ink)
                 d.setBounds(x - s, y - s, x + s, y + s)
                 d.draw(c)
+                if (k.act == Act.SPACE && layout.letters) {
+                    text.typeface = Typeface.DEFAULT
+                    text.textSize = 13 * scaled
+                    text.color = skin.soft
+                    c.drawText("◂", b.face.left + 12 * density, y + 5 * density, text)
+                    c.drawText("$next ▸".trim(), b.face.right - (if (next.isEmpty()) 12 else 20) * density, y + 5 * density, text)
+                }
                 continue
             }
-            val s = label(k).ifEmpty { if (k.act == Act.SPACE) "" else if (k.say != 0) context.getString(k.say) else "" }
+            val s = label(k).let { if (it.length == 1 && it[0].category == CharCategory.NON_SPACING_MARK) "ـ$it" else it }.ifEmpty { if (k.act == Act.SPACE) "" else if (k.say != 0) context.getString(k.say) else "" }
             val size = if (k.act == Act.SPACE) 13f else if (k.act != null) 14f else if (layout.letters) 22f else if (k.weight > 1.5f) 26f else 21f
             text.typeface = if (k.act != null && k.act != Act.SPACE) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             text.textSize = minOf(size * scaled, b.face.height() * 0.62f)
@@ -288,7 +309,18 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
             if (k.hint.isNotEmpty()) {
                 text.textSize = 10.5f * scaled
                 text.color = skin.soft
-                c.drawText(k.hint, b.face.right - 7 * density, b.face.top + 11 * density, text)
+                // what a held key writes sits low, like ZenUI's; "there is more" sits high
+                val more = k.hint == "…" || k.hint == "‥"
+                c.drawText(k.hint, b.face.right - 7 * density, if (more) b.face.top + 9 * density else b.face.bottom - 4 * density, text)
+            }
+            if (k.holdIcon != 0) {
+                val d = icons.getOrPut(-k.holdIcon) { context.getDrawable(k.holdIcon)!!.mutate() }
+                val e = (11 * density).toInt()
+                val x = (b.face.right - 2 * density).toInt()
+                val y = (b.face.top + 2 * density).toInt()
+                d.setTint(skin.soft)
+                d.setBounds(x - e, y, x, y + e)
+                d.draw(c)
             }
         }
         touches.values.firstOrNull { it.gliding && !it.done }?.let { t ->
@@ -396,14 +428,19 @@ class PopView(ctx: Context) : View(ctx) {
         val skin = skin ?: return
         if (items.isEmpty()) return
         val all = RectF(cells[0]).apply { cells.forEach { union(it) } }
-        paint.color = skin.pop
+        if (skin.frame != 0 && chosen >= 0) all.inset(-5 * density, -5 * density)
+        paint.color = if (skin.frame != 0 && chosen >= 0) skin.frame else skin.pop
         paint.setShadowLayer(5 * density, 0f, 2 * density, 0x55000000)
         c.drawRoundRect(all, 10 * density, 10 * density, paint)
         paint.clearShadowLayer()
         items.forEachIndexed { i, s ->
             val r = cells[i]
-            if (i == chosen) { paint.color = skin.pen; c.drawRoundRect(r, 10 * density, 10 * density, paint) }
-            text.color = if (i == chosen) skin.onPen else skin.ink
+            if (skin.frame != 0 && chosen >= 0) {
+                val cell = RectF(r).apply { inset(2 * density, 2 * density) }
+                paint.color = if (i == chosen) skin.chosen else skin.key
+                c.drawRoundRect(cell, 4 * density, 4 * density, paint)
+            } else if (i == chosen) { paint.color = skin.chosen; c.drawRoundRect(r, 10 * density, 10 * density, paint) }
+            text.color = if (i == chosen) skin.onChosen else skin.ink
             text.textSize = (if (chosen < 0) 28 else 21) * density
             val m = text.fontMetrics
             // a lone tashkeel mark needs something to sit on

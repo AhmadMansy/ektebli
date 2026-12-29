@@ -5,7 +5,7 @@ import kotlin.math.abs
 
 /** What a key does when it doesn't write its label. */
 enum class Act {
-    GAP, SHIFT, DELETE, ENTER, SPACE, LANG, ABC, SYM, SYM2, NUMPAD,
+    GAP, SHIFT, DELETE, ENTER, SPACE, LANG, ABC, SYM, SYM2, NUMPAD, VOICE,
     UNDO, REDO, ALL, CUT, COPY, PASTE, SELECT, WORD, UP, DOWN, LEFT, RIGHT, HOME, END,
     WORD_LEFT, WORD_RIGHT, TOP, BOTTOM, FORWARD_DELETE, ESC, TAB;
 
@@ -22,20 +22,31 @@ class Key(
     val say: Int = 0,
     val text: String = label,
     val hint: String = "",
-    val dim: Boolean = act != null && act != Act.SPACE,
+    val hold: Act? = null,
+    val holdIcon: Int = 0,
+    val dim: Boolean = act != null && act != Act.SPACE && act != Act.ENTER,
 )
 
 class Layout(val rows: List<List<Key>>, val letters: Boolean = false)
 
+/** The arrangement follows the ASUS ZenUI keyboard, which its users know by heart. */
 object Layouts {
     private val LATIN = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
     private val ROWS = mapOf(
-        "ar" to listOf("ضصثقفغعهخحج", "شسيبلاتنمكط", "ذءؤرىةوزظد"),
+        "ar" to listOf("ضصثقفغعهخحج", "شسيبلاتنمكط", "ئءؤرذدىةوزظ"),
         "en" to LATIN,
         "es" to listOf("qwertyuiop", "asdfghjklñ", "zxcvbnm"),
         "it" to LATIN,
         "pt" to LATIN,
     )
+    /** Arabic letter orders: ZenUI's, the usual Android one, and ten wide keys (ئ ء ؤ ى are held for). */
+    private val ARABIC_ROWS = mapOf(
+        "asus" to ROWS.getValue("ar"),
+        "android" to listOf("ضصثقفغعهخحج", "شسيبلاتنمكط", "ذءؤرىةوزظد"),
+        "wide" to listOf("ضصقفغعهخحج", "شسيبلاتنمك", "ظطذدزروةث"),
+    )
+    private fun rows(lang: String, arabic: String) = (if (lang == "ar") ARABIC_ROWS[arabic] else null) ?: ROWS[lang] ?: LATIN
+
     private val ACCENTS = mapOf(
         'a' to "áàâãäåæª", 'e' to "éèêëę€", 'i' to "íìîï", 'o' to "óòôõöøœº", 'u' to "úùûü", 'c' to "çć", 'n' to "ñń", 's' to "ß\$", 'y' to "ýÿ",
         'l' to "£", 'z' to "ž",
@@ -45,65 +56,82 @@ object Layouts {
         "es" to "áéíóúü", "it" to "àèìòù", "pt" to "ãéíõúç",
     )
     private val ARABIC = mapOf(
-        'ا' to listOf("أ", "إ", "آ", "ٱ"), 'ي' to listOf("ى", "ئ"), 'ى' to listOf("ئ", "ي"), 'ل' to listOf("لا", "لأ", "لإ", "لآ"),
+        'ا' to listOf("إ", "أ", "آ", "ء", "ٱ"), 'ي' to listOf("ى", "ئ"), 'ى' to listOf("ئ", "ي"), 'ل' to listOf("لا", "لأ", "لإ", "لآ"),
         'ه' to listOf("ة", "ﷺ"), 'و' to listOf("ؤ"), 'ء' to listOf("أ", "إ", "ئ", "ؤ"), 'ج' to listOf("چ"), 'ب' to listOf("پ"), 'ف' to listOf("ڤ"),
         'ك' to listOf("گ"), 'ز' to listOf("ژ"),
     )
-    private val TASHKEEL = listOf("،", "؟", "!", "َ", "ُ", "ِ", "ْ", "ّ", "ً", "ٌ", "ٍ", "ـ")
+    private val TASHKEEL = "\u0651\u064E\u064B\u064F\u064C\u0650\u064D\u0640\u0652".map { "$it" }
+    private val ALL_TASHKEEL = "\u0651\u064B\u064C\u064D\u0652\u0654\u0655\u0640\u064E\u064F\u0650\u0653\u0670\u0656".map { "$it" }
+    /** What a held Latin key writes, shown small in its corner. */
+    private val CORNER = mapOf(
+        '1' to "!", '2' to "@", '3' to "#", '4' to "$", '5' to "%", '6' to "^", '7' to "&", '8' to "*", '9' to "(", '0' to ")",
+        'q' to "[", 'w' to "]", 'p' to "+", 'h' to ":", 'j' to ";", 'k' to "\"", 'l' to "'", 'v' to "_", 'b' to "-", 'n' to "?", 'm' to "/",
+    )
     private const val WESTERN = "1234567890"
     private const val EASTERN = "١٢٣٤٥٦٧٨٩٠"
 
-    class Options(val lang: String, val numberRow: Boolean, val easternDigits: Boolean, val languages: Boolean, val field: Field = Field.TEXT)
+    class Options(val lang: String, val numberRow: Boolean, val easternDigits: Boolean, val languages: Boolean, val field: Field = Field.TEXT, val arabic: String = "asus")
     enum class Field { TEXT, EMAIL, WEB }
 
     private fun digits(o: Options): List<Key> {
         val eastern = o.lang == "ar" && o.easternDigits
         val (main, other) = if (eastern) EASTERN to WESTERN else WESTERN to EASTERN
-        return main.indices.map { Key("${main[it]}", alts = if (o.lang == "ar") listOf("${other[it]}") else emptyList()) }
+        return main.indices.map {
+            val corner = if (o.lang == "ar") "" else CORNER.getValue(main[it])
+            Key("${main[it]}", alts = listOf(corner.ifEmpty { "${other[it]}" }), hint = corner)
+        }
     }
 
     private fun delete(w: Float) = Key("", Act.DELETE, weight = w, icon = R.drawable.ic_backspace, say = R.string.delete)
     private fun enter(w: Float) = Key("", Act.ENTER, weight = w, icon = R.drawable.ic_enter, say = R.string.enter)
-    private fun space(w: Float, label: String = "") = Key(label, Act.SPACE, weight = w, say = R.string.space)
-    private fun abc(w: Float, ar: Boolean) = Key(if (ar) "أبج" else "ABC", Act.ABC, weight = w, say = R.string.letters)
+    private fun space(w: Float) = Key("", Act.SPACE, weight = w, icon = R.drawable.ic_space, say = R.string.space)
+    private fun code(lang: String) = lang.replaceFirstChar(Char::uppercaseChar)
     private fun gap(w: Float) = Key("", Act.GAP, weight = w)
     private fun chars(s: String) = s.map { Key("$it") }
 
-    private fun bottom(o: Options, switch: Key): List<Key> {
+    private fun bottom(o: Options, switches: List<Key>): List<Key> {
         val ar = o.lang == "ar"
         val left = when (o.field) {
             Field.EMAIL -> Key("@", alts = listOf("_", "-", if (ar) "،" else ","))
             Field.WEB -> Key("/", alts = listOf(":", "-", "_", "www.", "https://"))
-            Field.TEXT -> if (ar) Key("،", alts = listOf("؛", ":", ",")) else Key(",", alts = listOf(";", ":", "-", "'", "\""))
+            Field.TEXT -> if (ar) Key("،", alts = listOf("!", "؟", "؛", ":", "'", "-", "/", "\""), hint = "…") else Key(",", alts = listOf(";", ":", "'", "\""))
         }
         val dot = when {
-            o.field != Field.TEXT -> Key(".", alts = listOf(".com", ".net", ".org", ".eg", "-", "_"))
-            ar -> Key(".", alts = TASHKEEL, hint = "ـَ")
-            else -> Key(".", alts = listOf("?", "!", ",", "'", "\"", "…", "¿", "¡"))
+            o.field != Field.TEXT -> Key(".", alts = listOf(".com", ".net", ".org", ".eg", "-", "_"), hint = "…")
+            ar -> Key(".", alts = ALL_TASHKEEL, hint = "…")
+            else -> Key(".", alts = listOf("…", "?", "!", ":", ";", ")", "(", "_", "-", "/"), hint = "…")
         }
-        val globe = Key("", Act.LANG, icon = R.drawable.ic_globe, say = R.string.next_language)
-        return listOf(switch) + (if (o.languages) listOf(globe) else emptyList()) + left + space(if (o.languages) 4f else 5f, NAMES[o.lang].orEmpty()) + dot + enter(1.5f)
+        return switches + left + space(4.3f) + dot + enter(2f)
     }
 
     fun letters(o: Options): Layout {
-        val rows = ROWS[o.lang] ?: LATIN
+        val rows = rows(o.lang, o.arabic)
+        val asus = o.arabic !in ARABIC_ROWS || o.arabic == "asus"
+        val columns = if (o.lang != "ar") 10 else if (asus) 12 else rows[0].length
         val digits = digits(o)
         val out = ArrayList<List<Key>>()
-        if (o.numberRow) out += digits
+        if (o.numberRow) out += if (columns > 10) listOf(gap((columns - 10) / 2f)) + digits + gap((columns - 10) / 2f) else digits
         rows.forEachIndexed { r, s ->
             var keys = s.mapIndexed { i, c ->
                 val digit = if (r == 0 && !o.numberRow && i < 10) digits[i].label else ""
-                Key("$c", alts = (if (digit.isEmpty()) emptyList() else listOf(digit)) + alts(c, o.lang), hint = digit)
+                val corner = digit.ifEmpty { if (o.lang == "ar") "" else CORNER[c].orEmpty() }
+                Key("$c", alts = (if (corner.isEmpty()) emptyList() else listOf(corner)) + alts(c, o.lang), hint = corner)
             }
             if (o.lang == "ar") {
+                if (r == 0 && asus) keys = keys + Key("\u064B", alts = TASHKEEL)
                 if (r == 2) keys = keys + delete(1f)
+                val spare = (columns - keys.size) / 2f
+                if (spare > 0) keys = listOf(gap(spare)) + keys + gap(spare)
             } else {
                 if (r == 2) keys = listOf(Key("", Act.SHIFT, weight = 1.5f, icon = R.drawable.ic_shift, say = R.string.shift)) + keys + delete(1.5f)
                 else if (s.length < 10) keys = listOf(gap(0.5f)) + keys + gap(0.5f)
             }
             out += keys
         }
-        out += bottom(o, Key(if (o.lang == "ar") "؟123" else "?123", Act.SYM, weight = 1.5f, say = R.string.symbols))
+        out += bottom(o, listOf(
+            Key(code(o.lang), Act.LANG, say = R.string.next_language, hint = "‥"),
+            Key("1@#", Act.SYM, say = R.string.symbols, hold = Act.VOICE, holdIcon = R.drawable.ic_mic),
+        ))
         return Layout(out, letters = true)
     }
 
@@ -119,54 +147,54 @@ object Layouts {
 
     fun symbols(o: Options, second: Boolean): Layout {
         val ar = o.lang == "ar"
+        fun word(s: String) = Key(s, weight = 1.9f)
         val rows = if (!second) listOf(
-            digits(o),
-            listOf(Key("@"), Key("#"), Key("$", alts = listOf("£", "€", "ج.م", "﷼", "¥", "¢")), Key("_"), Key("&"), Key("-", alts = listOf("–", "—", "·")), Key("+", alts = listOf("±"))) +
-                bracket("(", ")", ar) + Key("/"),
-            listOf(Key("=\\<", Act.SYM2, weight = 1.5f, say = R.string.more_symbols)) +
-                (if (ar) listOf(Key("*", alts = listOf("★", "†")), Key("\""), Key("'"), Key(":"), Key("؛"), Key("!"), Key("؟", alts = listOf("?")))
-                else listOf(Key("*", alts = listOf("★", "†")), Key("\"", alts = listOf("“", "”", "«", "»")), Key("'", alts = listOf("‘", "’")), Key(":"), Key(";"), Key("!", alts = listOf("¡")), Key("?", alts = listOf("¿")))) +
-                delete(1.5f),
+            chars(WESTERN),
+            listOf(Key("!", alts = listOf("¡"))) + chars("@#") + Key("$", alts = listOf("£", "€", "ج.م", "﷼")) + chars("%^&*") + bracket("(", ")", ar),
+            listOf(Key("~")) + bracket("[", "]", ar) + Key("-", alts = listOf("–", "—", "·")) + Key("+", alts = listOf("±", "×", "÷")) + Key("=", alts = listOf("≠", "≈")) + Key(":") +
+                Key(if (ar) "؛" else ";") + Key("\"", alts = listOf("«", "»", "“", "”")) + Key("'", alts = listOf("‘", "’")),
+            listOf(Key("1/2", Act.SYM2, weight = 1.4f, say = R.string.more_symbols)) + bracket("{", "}", ar) + bracket("<", ">", ar) + Key("_") +
+                Key(if (ar) "؟" else "?", alts = listOf(if (ar) "?" else "¿")) + Key("/", alts = listOf("|")) + delete(1.4f),
         ) else listOf(
-            chars("~`|•√π÷×§∆"),
-            chars("£€¥¢^°=") + bracket("{", "}", ar) + Key("\\"),
-            listOf(Key("?123", Act.SYM, weight = 1.5f, say = R.string.symbols)) + chars("%©™") + bracket("[", "]", ar) + bracket("«", "»", ar) + delete(1.5f),
+            chars("$€¥") + Key("ريال") + chars("βμ℃℉¦\\"),
+            chars("©※√º²§★☆♡÷"),
+            chars("`—") + word(":-D") + word(":-P") + word(":'-(") + word("°_°"),
+            listOf(Key("2/2", Act.SYM, weight = 1.9f, say = R.string.symbols), word("^_^"), word(";^)"), word(">\"<"), delete(1.9f)),
         )
-        return Layout(rows + listOf(bottom(o, abc(1.5f, ar))))
+        return Layout(rows + listOf(bottom(o, listOf(Key(code(o.lang), Act.ABC, weight = 2f, say = R.string.letters)))))
     }
 
     /** Always western digits: phone numbers, codes and sums. */
-    fun numpad(ar: Boolean): Layout {
-        fun d(s: String) = Key(s, weight = 1.6f, alts = listOf("${EASTERN[WESTERN.indexOf(s)]}"))
-        fun s(s: String, vararg alts: String) = Key(s, alts = alts.toList(), dim = true)
+    fun numpad(): Layout {
+        fun d(s: String) = Key(s, weight = 1.6f, alts = if (s in WESTERN) listOf("${EASTERN[WESTERN.indexOf(s)]}") else emptyList())
         return Layout(
             listOf(
-                listOf(s("+"), s("-", "–"), d("1"), d("2"), d("3"), delete(1.3f)),
-                listOf(s("*", "×"), s("/", "÷", ":"), d("4"), d("5"), d("6"), Key("", Act.SPACE, weight = 1.3f, icon = R.drawable.ic_space, say = R.string.space, dim = true)),
-                listOf(s("("), s(")"), d("7"), d("8"), d("9"), Key("#", weight = 1.3f, alts = listOf("$", "€", "£"), dim = true)),
-                listOf(abc(1f, ar), s("%", "="), Key(",", weight = 1.6f, alts = listOf(";")), d("0"), Key(".", weight = 1.6f, alts = listOf(":")), enter(1.3f)),
+                listOf(Key("+", alts = listOf("-", "=", "×", "÷")), d("1"), d("2"), d("3"), Key(",")),
+                listOf(Key("("), d("4"), d("5"), d("6"), Key(";", alts = listOf(":"), hint = ":")),
+                listOf(Key(")", alts = listOf("-"), hint = "-"), d("7"), d("8"), d("9"), delete(1f)),
+                listOf(Key(".", alts = listOf("/", "%"), hint = "/"), Key("*", weight = 1.6f), d("0"), Key("#", weight = 1.6f), enter(1f)),
             ),
         )
     }
 
-    fun control(ar: Boolean): Layout {
-        fun k(act: Act, say: Int, icon: Int = 0, w: Float = 1f) = Key("", act, icon = icon, say = say, weight = w)
+    /** The cross of arrows is ZenUI's; the four keys in its empty corners are ours. */
+    fun control(): Layout {
+        fun k(act: Act, say: Int, icon: Int = 0, w: Float = 1f, hold: Act? = null, dim: Boolean = false) = Key("", act, icon = icon, say = say, weight = w, hold = hold, dim = dim)
         return Layout(
             listOf(
-                listOf(k(Act.UNDO, R.string.undo, R.drawable.ic_undo), k(Act.REDO, R.string.redo, R.drawable.ic_redo), k(Act.ALL, R.string.select_all, w = 1.3f), k(Act.CUT, R.string.cut), k(Act.COPY, R.string.copy), k(Act.PASTE, R.string.paste)),
-                listOf(k(Act.SELECT, R.string.select, w = 1.3f), k(Act.HOME, R.string.line_start, R.drawable.ic_home), k(Act.UP, R.string.up, R.drawable.ic_up), k(Act.END, R.string.line_end, R.drawable.ic_end), delete(1.3f)),
-                listOf(k(Act.WORD, R.string.select_word, w = 1.3f), k(Act.LEFT, R.string.left, R.drawable.ic_left), k(Act.DOWN, R.string.down, R.drawable.ic_down), k(Act.RIGHT, R.string.right, R.drawable.ic_right), k(Act.FORWARD_DELETE, R.string.forward_delete, R.drawable.ic_forward_delete, 1.3f)),
-                listOf(k(Act.TOP, R.string.top), k(Act.WORD_LEFT, R.string.word_left, R.drawable.ic_word_left), k(Act.WORD_RIGHT, R.string.word_right, R.drawable.ic_word_right), k(Act.BOTTOM, R.string.bottom)),
-                listOf(abc(1.3f, ar), Key("Esc", Act.ESC), Key("Tab", Act.TAB), space(2f), enter(1.3f)),
+                listOf(k(Act.CUT, R.string.cut), k(Act.UNDO, R.string.undo, R.drawable.ic_undo, dim = true), k(Act.UP, R.string.up, R.drawable.ic_up), k(Act.REDO, R.string.redo, R.drawable.ic_redo, dim = true), delete(1f)),
+                listOf(k(Act.COPY, R.string.copy), k(Act.LEFT, R.string.left, R.drawable.ic_left), k(Act.SELECT, R.string.select, hold = Act.WORD), k(Act.RIGHT, R.string.right, R.drawable.ic_right), k(Act.ALL, R.string.select_all)),
+                listOf(k(Act.PASTE, R.string.paste), k(Act.WORD_LEFT, R.string.word_left, R.drawable.ic_word_left, dim = true), k(Act.DOWN, R.string.down, R.drawable.ic_down), k(Act.WORD_RIGHT, R.string.word_right, R.drawable.ic_word_right, dim = true), space(1f)),
+                listOf(k(Act.ABC, R.string.letters, R.drawable.ic_letters), k(Act.HOME, R.string.line_start, R.drawable.ic_home, 1.5f, Act.TOP), k(Act.END, R.string.line_end, R.drawable.ic_end, 1.5f, Act.BOTTOM), enter(1f)),
             ),
         )
     }
 
     /** Letters whose keys touch, for guessing slips. Accents and hamzas count as their key. */
-    fun near(lang: String): Set<Int> {
+    fun near(lang: String, arabic: String = "asus"): Set<Int> {
         val out = HashSet<Int>()
-        val rows = ROWS[lang] ?: LATIN
-        val at = rows.flatMapIndexed { r, s -> s.mapIndexed { i, c -> Triple(fold("$c").firstOrNull() ?: c, i + (if (lang == "ar") 0f else r * 0.5f), r) } }
+        val rows = rows(lang, arabic)
+        val at = rows.flatMapIndexed { r, s -> s.mapIndexed { i, c -> Triple(fold("$c").firstOrNull() ?: c, i + (if (lang == "ar") (if (r == 1 && arabic == "asus") 0.5f else 0f) else r * 0.5f), r) } }
         for (a in at) for (b in at) if (a.first != b.first && abs(a.third - b.third) <= 1 && abs(a.second - b.second) <= 1f) out += Words.pair(a.first, b.first)
         return out
     }

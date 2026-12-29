@@ -68,4 +68,7 @@
     <string name="theme_dark">غامق</string>
     <string name="theme_black">أسود</string>
     <string name="keyboard_letters">اكتبلي</string>
+    <string name="hide">إخفاء الكيبورد</string>
+    <string name="theme_classic">كلاسيك</string>
+    <string name="other_keyboard">كيبورد تاني</string>
 </resources>
