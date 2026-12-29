@@ -4,7 +4,13 @@ import "./styles.css";
 import { h, icon, sheet, toast } from "./dom";
 import { direction, duration, heading, langName, preview, when } from "./format";
 import { chooseLang, initLang, type Key, LANG_NAMES, lang, t } from "./i18n";
-import { type KeyboardSwitch, type NoteMeta, native, type Status } from "./native";
+import {
+  type KeyboardOptions,
+  type KeyboardSwitch,
+  type NoteMeta,
+  native,
+  type Status,
+} from "./native";
 
 const app = document.querySelector("#app") as HTMLElement;
 let status: Status;
@@ -424,16 +430,43 @@ async function keyboard() {
       { class: "page" },
       h("p", { class: "lead" }, t("kbIntro")),
       steps,
-      h("textarea", {
-        class: "try",
-        rows: 3,
-        placeholder: t("tryHere"),
-        aria: { label: t("tryHere") },
-        dir: "auto",
-      }),
       ...(await keyboardOptions()),
     ),
   ];
+}
+
+/** A picture of the chosen order of Arabic letters, and the orders to choose from. */
+function layoutPicker(o: KeyboardOptions) {
+  const picture = h("div", { class: "layout", dir: "ltr", aria: { hidden: "true" } });
+  const draw = () =>
+    picture.replaceChildren(
+      ...(o.arabicLayouts.find((l) => l.id === o.arabic)?.rows ?? []).map((row) =>
+        h(
+          "div",
+          {},
+          ...row.map(([label, width, kind]) => {
+            const key = h("span", { class: ["", "act", "gap"][kind] as string }, label);
+            key.style.flexGrow = String(width);
+            return key;
+          }),
+        ),
+      ),
+    );
+  draw();
+  const list = h(
+    "div",
+    { class: "checks", role: "radiogroup", aria: { label: t("kbArabic") } },
+    ...o.arabicLayouts.map(({ id }) => {
+      const box = h("input", { type: "radio", name: "arabic", checked: id === o.arabic });
+      box.onchange = () => {
+        o.arabic = id;
+        void native.setKeyboardOptions({ arabic: id });
+        draw();
+      };
+      return h("label", {}, box, h("span", {}, t(id), h("small", {}, t(`${id}Note`))));
+    }),
+  );
+  return [picture, list];
 }
 
 async function keyboardOptions(): Promise<HTMLElement[]> {
@@ -496,6 +529,29 @@ async function keyboardOptions(): Promise<HTMLElement[]> {
     store();
   };
 
+  const hidden = h("div", {});
+  const showHidden = () =>
+    hidden.replaceChildren(
+      ...(o.hidden.length ? [h("h3", {}, t("kbHidden")), h("p", {}, t("kbHiddenNote"))] : []),
+      h(
+        "div",
+        { class: "shortcuts" },
+        ...o.hidden.map((w) =>
+          h(
+            "div",
+            {},
+            h("strong", { dir: "auto" }, w),
+            iconButton("trash", `${t("kbUnhide")} ${w}`, () => {
+              o.hidden = o.hidden.filter((x) => x !== w);
+              void native.setKeyboardOptions({ hidden: o.hidden });
+              showHidden();
+            }),
+          ),
+        ),
+      ),
+    );
+  showHidden();
+
   const forget = async () => {
     const yes = await sheet<boolean>(t("kbForget"), (close) => [
       h("p", {}, t("kbForgetAsk")),
@@ -507,7 +563,7 @@ async function keyboardOptions(): Promise<HTMLElement[]> {
     toast(t("kbForgotten"));
   };
 
-  const orders = { asus: "arabicAsus", android: "arabicAndroid", wide: "arabicWide" } as const;
+  const keep = { hour: "kbHour", day: "kbDay", always: "kbAlways" } as const;
   const themes = {
     classic: "themeClassic",
     auto: "themeAuto",
@@ -516,26 +572,27 @@ async function keyboardOptions(): Promise<HTMLElement[]> {
     black: "themeBlack",
   } as const;
   return [
+    h("h2", {}, t("kbArabic")),
+    h("p", {}, t("kbArabicNote")),
+    ...layoutPicker(o),
+    h("textarea", {
+      class: "try",
+      rows: 3,
+      placeholder: t("tryHere"),
+      aria: { label: t("tryHere") },
+      dir: "auto",
+    }),
     h("h2", {}, t("kbUse")),
     switches(
       ["suggest", "kbSuggest"],
       ["correct", "kbCorrect", "kbCorrectNote"],
+      ["mixed", "kbMixed", "kbMixedNote"],
       ["glide", "kbGlide", "kbGlideNote"],
       ["capitals", "kbCapitals"],
       ["period", "kbPeriod"],
       ["cursor", "kbCursor", "kbCursorNote"],
+      ["commands", "kbCommands", "kbCommandsNote"],
     ),
-    h("h2", {}, t("kbArabic")),
-    chips(
-      Object.keys(orders),
-      () => o.arabic,
-      (v) => {
-        o.arabic = v as typeof o.arabic;
-        void native.setKeyboardOptions({ arabic: o.arabic });
-      },
-      (v) => t(orders[v as typeof o.arabic]),
-    ),
-    h("p", {}, t("kbArabicNote")),
     h("h2", {}, t("kbShortcuts")),
     h("p", {}, t("kbShortcutsNote")),
     list,
@@ -561,6 +618,18 @@ async function keyboardOptions(): Promise<HTMLElement[]> {
     h("h2", {}, t("kbMemory")),
     h("p", {}, t("kbMemoryNote")),
     switches(["clips", "kbClips"], ["learn", "kbLearn"]),
+    h("h3", {}, t("kbKeep")),
+    chips(
+      Object.keys(keep),
+      () => o.keep,
+      (v) => {
+        o.keep = v as typeof o.keep;
+        void native.setKeyboardOptions({ keep: o.keep });
+      },
+      (v) => t(keep[v as typeof o.keep]),
+    ),
+    h("p", { class: "meta" }, t("kbKeepNote")),
+    hidden,
     h("button", { class: "secondary", onclick: () => void forget() }, t("kbForget")),
   ];
 }

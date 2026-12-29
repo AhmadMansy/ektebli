@@ -74,8 +74,11 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
     var enterIcon = R.drawable.ic_enter
         set(v) { field = v; invalidate() }
     var glide = false
-    /** The language a swipe over the space bar brings; empty: a swipe moves the cursor. */
+    /** The language that holding the space bar brings, short and in full; empty: there is only one. */
     var next = ""
+    var nextName = ""
+    /** A swipe over the space bar also changes the language, instead of moving the cursor. */
+    var swipeLanguage = false
     var preview = true
 
     private val density = resources.displayMetrics.density
@@ -105,10 +108,10 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
     private fun arrange() {
         boxes.clear()
         if (width == 0 || layout.rows.isEmpty()) return
-        val side = 3 * density
+        val side = 2 * density
         val w = width - 2 * side
         val h = height.toFloat() / layout.rows.size
-        val gx = 2.5f * density
+        val gx = 1.5f * density
         val gy = 4f * density
         layout.rows.forEachIndexed { r, row ->
             val unit = w / row.sumOf { it.weight.toDouble() }.toFloat()
@@ -122,7 +125,7 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
         if (layout.letters) {
             keyWidth = w / layout.rows.maxOf { row -> row.sumOf { it.weight.toDouble() }.toFloat() }
             val centers = HashMap<Char, FloatArray>()
-            for (b in boxes) if (b.key.act == null) {
+            for (b in boxes) if (b.key.act == null && b.key.label.length == 1) { // not لا
                 val c = fold(b.key.label).firstOrNull() ?: continue
                 // the plain letter wins its place over the hamza key that folds to it
                 if (c.isLetter() && (c !in centers || b.key.label[0] == c)) centers[c] = floatArrayOf(b.hit.centerX() / keyWidth, b.hit.centerY() / keyWidth)
@@ -179,7 +182,8 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
             postDelayed(t.again, 400)
             t.repeats = 0
         } else {
-            postDelayed(t.hold, 330)
+            // a thumb rests on the space bar longer than on a letter
+            postDelayed(t.hold, if (k.act == Act.SPACE) 450 else 330)
             if (k.act == null && preview) pop.preview(label(k), onPop(t.box.face), skin)
         }
         track(t, t.x, t.y)
@@ -197,7 +201,7 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
             t.holding -> pop.point(x + left(), y + top())
             k.act == Act.SPACE -> {
                 val step = 11 * density
-                if (!t.sliding && abs(x - t.x) > 18 * density) { t.sliding = true; t.lastX = x; removeCallbacks(t.hold); if (next.isEmpty()) t.steering = true }
+                if (!t.sliding && abs(x - t.x) > 18 * density) { t.sliding = true; t.lastX = x; removeCallbacks(t.hold); pop.hide(); if (!swipeLanguage) t.steering = true }
                 if (t.sliding && t.steering) {
                     val n = ((x - t.lastX) / step).toInt()
                     if (n != 0) { t.lastX += n * step; on.onSlide(n) }
@@ -230,7 +234,12 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
 
     private fun held(t: Touch) {
         val k = t.box.key
-        if (k.act == Act.SPACE) { t.steering = true; on.onPress(k); return }
+        if (k.act == Act.SPACE) { // now lift: another language; or slide: the cursor
+            t.steering = true
+            on.onPress(k)
+            if (next.isNotEmpty()) pop.preview(nextName, onPop(t.box.face), skin)
+            return
+        }
         if (k.hold != null) { t.done = true; on.onPress(k); on.onAct(k.hold, 0); return }
         if (k.act == Act.LANG) { t.done = true; on.onHoldLanguage() }
         if (k.act != null || k.alts.isEmpty()) return
@@ -248,6 +257,7 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
             t.gliding -> on.onGlide(t.xs.toFloatArray(), t.ys.toFloatArray(), map)
             t.sliding && k.act == Act.SPACE && !t.steering -> { val right = t.lastX > t.x; t.done = true; on.onSwipeLanguage(right) }
             t.steering && t.sliding -> {}
+            t.steering && next.isNotEmpty() -> { t.done = true; on.onSwipeLanguage(true) }
             t.sliding && k.act == Act.DELETE -> if (!t.blind) on.onErased(t.words > 0)
             k.act == Act.DELETE && t.repeats == 0 -> run(k)
             t.sliding || k.act?.repeats == true -> {}
@@ -309,7 +319,12 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
                     text.textSize = 13 * scaled
                     text.color = skin.soft
                     c.drawText("◂", b.face.left + 12 * density, y + 5 * density, text)
-                    c.drawText("$next ▸".trim(), b.face.right - (if (next.isEmpty()) 12 else 20) * density, y + 5 * density, text)
+                    if (swipeLanguage) c.drawText("$next ▸", b.face.right - 20 * density, y + 5 * density, text)
+                    else {
+                        c.drawText("▸", b.face.right - 12 * density, y + 5 * density, text)
+                        text.textSize = 10.5f * scaled
+                        c.drawText(next, b.face.right - 12 * density, b.face.top + 11 * density, text)
+                    }
                 }
                 continue
             }
@@ -383,6 +398,8 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
         /** Sliding from the delete key, in dp: to the first word, and from word to word. */
         const val START = 16f
         const val STEP = 26f
+        /** The first of the screen reader actions for held letters. */
+        const val HELD = 0x7E000000
     }
 
     // ---- screen readers
@@ -390,6 +407,16 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
     override fun dispatchHoverEvent(e: MotionEvent) = helper.dispatchHoverEvent(e) || super.dispatchHoverEvent(e)
 
     private inner class Reader : ExploreByTouchHelper(this) {
+        /** What a finger gets by holding the key: name, and what it does. */
+        private fun holds(k: Key?): List<Pair<String, () -> Unit>> = when {
+            k == null -> emptyList()
+            k.hold != null -> listOf(context.getString(if (k.hold == Act.VOICE) R.string.voice else R.string.select_word) to { on.onAct(k.hold, 0) })
+            k.act == Act.SPACE && next.isNotEmpty() -> listOf(context.getString(R.string.next_language) to { on.onSwipeLanguage(true) })
+            k.act == Act.LANG -> listOf(context.getString(R.string.other_keyboard) to { on.onHoldLanguage() })
+            k.act == null -> k.alts.map(::cased).map { a -> a to { on.onText(a) } }
+            else -> emptyList()
+        }
+
         override fun getVirtualViewAt(x: Float, y: Float) = at(x, y)?.let(boxes::indexOf) ?: INVALID_ID
         override fun getVisibleVirtualViews(ids: MutableList<Int>) { ids += boxes.indices }
         override fun onPopulateNodeForVirtualView(id: Int, node: AccessibilityNodeInfoCompat) {
@@ -397,6 +424,7 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
             node.contentDescription = b?.key?.let { if (it.say != 0) context.getString(it.say) else label(it) }?.ifEmpty { " " } ?: " "
             node.className = "android.widget.Button"
             node.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK)
+            for ((i, h) in holds(b?.key).withIndex()) node.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat(HELD + i, h.first))
             val r = Rect()
             b?.hit?.round(r)
             if (r.isEmpty) r.set(0, 0, 1, 1)
@@ -404,8 +432,9 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
             node.setBoundsInParent(r)
         }
         override fun onPerformActionForVirtualView(id: Int, action: Int, args: Bundle?): Boolean {
-            if (action != AccessibilityNodeInfoCompat.ACTION_CLICK) return false
-            run((boxes.getOrNull(id) ?: return false).key)
+            val k = (boxes.getOrNull(id) ?: return false).key
+            if (action == AccessibilityNodeInfoCompat.ACTION_CLICK) run(k)
+            else (holds(k).getOrNull(action - HELD) ?: return false).second()
             return true
         }
     }

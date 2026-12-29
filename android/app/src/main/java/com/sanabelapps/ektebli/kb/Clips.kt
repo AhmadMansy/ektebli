@@ -29,6 +29,11 @@ class Clips(private val file: File) {
         set(next.filter { it.pinned || it in keep })
     }
 
+    /** Drops what was copied longer ago than [life], in milliseconds; pinned ones stay. */
+    fun expire(life: Long, now: Long) {
+        if (all.any { !it.pinned && now - it.time >= life }) set(all.filter { it.pinned || now - it.time < life })
+    }
+
     fun pin(text: String) = set(all.map { if (it.text == text) it.copy(pinned = !it.pinned) else it })
     fun remove(text: String) = set(all.filter { it.text != text })
     fun clear() = set(all.filter { it.pinned })

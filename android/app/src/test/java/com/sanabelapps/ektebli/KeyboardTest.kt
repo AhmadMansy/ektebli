@@ -1,5 +1,6 @@
 package com.sanabelapps.ektebli
 
+import com.sanabelapps.ektebli.kb.Act
 import com.sanabelapps.ektebli.kb.Erase
 import com.sanabelapps.ektebli.kb.Clips
 import com.sanabelapps.ektebli.kb.Glide
@@ -20,7 +21,7 @@ import java.util.Random
 
 class KeyboardTest {
     companion object {
-        private fun load(lang: String) = File("src/main/assets/kb/$lang.txt").useLines { Words(it, Layouts.near(lang)) }
+        private fun load(lang: String, arabic: String = "ektebli") = File("src/main/assets/kb/$lang.txt").useLines { Words(it, Layouts.near(lang, arabic)) }
         val en by lazy { load("en") }
         val ar by lazy { load("ar") }
     }
@@ -114,22 +115,39 @@ class KeyboardTest {
     }
 
     /** Key centers as KeyboardView makes them: in key widths, rows 1.35 apart. */
-    private fun centers(lang: String): Glide.Map {
+    private fun centers(lang: String, arabic: String): Glide.Map {
         val m = HashMap<Char, FloatArray>()
-        Layouts.letters(Layouts.Options(lang, false, false, true)).rows.forEachIndexed { r, row ->
+        Layouts.letters(Layouts.Options(lang, true, false, true, arabic = arabic)).rows.forEachIndexed { r, row ->
             var x = 0f
-            for (k in row) { if (k.act == null) m[fold(k.label).firstOrNull() ?: continue] = floatArrayOf(x + k.weight / 2, r * 1.35f); x += k.weight }
+            for (k in row) {
+                val c = fold(k.label).firstOrNull()
+                if (k.act == null && k.label.length == 1 && c != null && (c !in m || k.label[0] == c)) m[c] = floatArrayOf(x + k.weight / 2, r * 1.35f)
+                x += k.weight
+            }
         }
         return Glide.Map(m)
     }
 
     @Test
     fun everyArabicOrderHasEveryLetter() {
-        for (order in Prefs.ARABIC) {
-            val keys = Layouts.letters(Layouts.Options("ar", true, true, true, arabic = order)).rows.flatten()
+        for (order in Prefs.ARABIC) for (numbers in listOf(true, false)) {
+            val rows = Layouts.letters(Layouts.Options("ar", numbers, true, true, arabic = order)).rows
+            val keys = rows.flatten()
+            assertEquals("$order: one delete and one enter", listOf(1, 1), listOf(Act.DELETE, Act.ENTER).map { a -> keys.count { it.act == a } })
+            assertEquals("$order: rows of one width", 1, rows.dropLast(1).map { r -> r.sumOf { it.weight.toDouble() } }.distinct().size)
             val all = keys.flatMap { listOf(it.label) + it.alts }
             for (c in "ابتثجحخدذرزسشصضطظعغفقكلمنهويءأإآؤئةى") assertTrue("$order $c", "$c" in all)
         }
+    }
+
+    @Test
+    fun oldClipsGoButPinnedStay() {
+        val c = Clips(File.createTempFile("clips", null).also { it.delete(); it.deleteOnExit() })
+        c.add("old", 1_000); c.add("kept", 1_000); c.pin("kept"); c.add("new", 3_000_000)
+        c.expire(Long.MAX_VALUE, 9_000_000)
+        assertEquals(3, c.list().size)
+        c.expire(3_600_000, 3_601_000)
+        assertEquals(listOf("kept", "new"), c.list().map { it.text })
     }
 
     @Test
@@ -145,11 +163,12 @@ class KeyboardTest {
     @Test
     fun glides() {
         val rnd = Random(7)
-        for ((lang, words, list) in listOf(
-            Triple("en", en, "hello world this keyboard morning thanks please tomorrow where going coffee night friend message really because"),
-            Triple("ar", ar, "السلام عليكم صباح الخير النهارده عشان مدرسة موبايل حبيبي شكرا كتير فلوس القاهرة محمد"),
-        )) {
-            val map = centers(lang)
+        val latin = "hello world this keyboard morning thanks please tomorrow where going coffee night friend message really because"
+        val arabic = "السلام عليكم صباح الخير النهارده عشان مدرسة موبايل حبيبي شكرا كتير فلوس القاهرة محمد"
+        for ((lang, order) in listOf("en" to "") + Prefs.ARABIC.map { "ar" to it }) {
+            val words = if (lang == "en") en else load("ar", order)
+            val list = if (lang == "en") latin else arabic
+            val map = centers(lang, order)
             var first = 0
             var top = 0
             val all = list.split(" ")
@@ -166,9 +185,9 @@ class KeyboardTest {
                     if (fold(w) in got) top++
                 }
             }
-            println("glide $lang: first $first, top5 $top of ${all.size * 5}; $missed")
-            assertTrue("$lang $first/${all.size * 5}", first > all.size * 5 * 0.75)
-            assertTrue("$lang $top", top > all.size * 5 * 0.9)
+            println("glide $lang $order: first $first, top5 $top of ${all.size * 5}; $missed")
+            assertTrue("$lang $order $first/${all.size * 5}", first > all.size * 5 * 0.75)
+            assertTrue("$lang $order $top", top > all.size * 5 * 0.9)
         }
     }
 }

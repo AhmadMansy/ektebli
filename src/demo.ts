@@ -1,4 +1,4 @@
-import type { EktebliPlugin, Events, KeyboardOptions, Note, Status } from "./native";
+import type { EktebliPlugin, Events, KeyboardOptions, LayoutKey, Note, Status } from "./native";
 
 /** Stand-in for the phone in a desktop browser: for UI work and the Playwright tests. */
 export function createDemo(): EktebliPlugin {
@@ -61,9 +61,33 @@ export function createDemo(): EktebliPlugin {
       vibrate: true,
       sound: false,
       cursor: true,
+      mixed: true,
+      commands: true,
     },
     shortcuts: {},
-    arabic: "asus",
+    arabic: "ektebli",
+    arabicLayouts: (
+      [
+        ["ektebli", "ذ1234567890/ضصثقفغعهخحج/شسيبلاتنمكط/ئءؤردىةوزظ<"],
+        ["windows", "ذ1234567890_/ضصثقفغعهخحجد/شسيبلاتنمكط_/ئءؤرﻻىةوزظ<<"],
+        ["asus", "_1234567890_/ضصثقفغعهخحجـ/شسيبلاتنمكط_/ئءؤرذدىةوزظ<"],
+        ["tablet", "1234567890<<</ضصثقفغعهخحجـ_/<شسيبلاتنمكطد/ئءؤرذىةوزظ<<<"],
+        ["wide", "1234567890/ضصقفغعهخحج/شسيبلاتنمك/طثرذدةوزظ<"],
+        ["android", "1234567890_/ضصثقفغعهخحج/شسيبلاتنمكط/ذءؤرىةوزظد<"],
+        ["invented", "1234567890_/ضزقفونكهذىظ/طةدريالتشغء/ثخجحبمعسصئ<"],
+      ] as const
+    ).map(([id, rows]) => ({
+      id,
+      rows: rows
+        .split("/")
+        .map((r) =>
+          [...r].map(
+            (c): LayoutKey => (c === "<" ? ["", 1, 1] : c === "_" ? ["", 1, 2] : [c, 1, 0]),
+          ),
+        ),
+    })),
+    keep: "always",
+    hidden: ["كلمه"],
     theme: "classic",
   };
   const listeners: { [K in keyof Events]?: ((e: Events[K]) => void)[] } = {};

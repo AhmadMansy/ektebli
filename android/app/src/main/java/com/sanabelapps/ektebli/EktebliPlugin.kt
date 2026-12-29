@@ -21,6 +21,8 @@ import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
 import com.getcapacitor.annotation.Permission
 import com.getcapacitor.annotation.PermissionCallback
+import com.sanabelapps.ektebli.kb.Act
+import com.sanabelapps.ektebli.kb.Layouts
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -189,7 +191,16 @@ class EktebliPlugin : Plugin() {
         for (k in Prefs.SWITCHES.keys) switches.put(k, prefs.on(k))
         val shortcuts = JSObject()
         for ((k, v) in prefs.shortcuts) shortcuts.put(k, v)
-        call.resolve(JSObject().put("switches", switches).put("shortcuts", shortcuts).put("theme", prefs.theme).put("arabic", prefs.arabic))
+        // the letters as [label, width, 0 key | 1 other key | 2 empty], for the pictures in the settings
+        val layouts = JSArray()
+        for (id in Prefs.ARABIC) {
+            val rows = JSArray()
+            for (row in Layouts.letters(Layouts.Options("ar", true, prefs.on("eastern"), true, arabic = id)).rows.dropLast(1))
+                rows.put(JSArray().apply { for (k in row) put(JSArray().put(if (k.act == null) k.label else "").put(k.weight.toDouble()).put(if (k.act == null) 0 else if (k.act == Act.GAP) 2 else 1)) })
+            layouts.put(JSObject().put("id", id).put("rows", rows))
+        }
+        call.resolve(JSObject().put("switches", switches).put("shortcuts", shortcuts).put("theme", prefs.theme).put("arabic", prefs.arabic).put("arabicLayouts", layouts)
+            .put("keep", prefs.keep).put("hidden", JSArray(prefs.hidden)))
     }
 
     @PluginMethod
@@ -198,6 +209,8 @@ class EktebliPlugin : Plugin() {
         call.getObject("shortcuts")?.let { o -> prefs.shortcuts = o.keys().asSequence().associateWith { o.getString(it).orEmpty() } }
         call.getString("theme")?.let { prefs.theme = it }
         call.getString("arabic")?.let { prefs.arabic = it }
+        call.getString("keep")?.let { prefs.keep = it }
+        call.getArray("hidden")?.let { prefs.hidden = it.toList<String>().toSet() }
         call.resolve()
     }
 

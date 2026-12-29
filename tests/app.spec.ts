@@ -51,18 +51,47 @@ test("keyboard set-up follows the phone's state", async ({ page }) => {
   await expect(page.locator(".steps .done")).toHaveCount(3);
 });
 
+test("copied texts can expire, and hidden words come back", async ({ page }) => {
+  await open(page, "en", "#/keyboard");
+  await page.getByRole("button", { name: "A day" }).click();
+  await expect(page.getByRole("button", { name: "A day" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Suggest again: كلمه" }).click();
+  await expect(page.getByText("Words never suggested")).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: /Voice commands/ })).toBeChecked();
+});
+
 test("keyboard options and shortcuts", async ({ page }) => {
   await open(page, "en", "#/keyboard");
   await expect(page.getByLabel("Swipe typing")).toBeChecked();
   await page.getByLabel("Shortcut").fill("omw");
   await page.getByLabel("Full text").fill("On my way!");
   await page.getByRole("button", { name: "Add" }).click();
-  await expect(page.locator(".shortcuts")).toContainText("On my way!");
+  await expect(page.locator(".shortcuts").first()).toContainText("On my way!");
   await shot(page, "keyboard-options-en");
   await page.getByRole("button", { name: "Delete omw" }).click();
-  await expect(page.locator(".shortcuts > div")).toHaveCount(0);
+  await expect(page.locator(".shortcuts").first().locator("> div")).toHaveCount(0);
   await page.getByRole("button", { name: "Black" }).click();
   await expect(page.getByRole("button", { name: "Black" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("every Arabic layout can be chosen and shows its picture", async ({ page }) => {
+  await open(page, "en", "#/keyboard");
+  await expect(page.getByRole("radio")).toHaveCount(7);
+  await expect(page.getByRole("radio", { name: "Ektebli Like" })).toBeChecked();
+  const last = page.locator(".layout > div").last();
+  for (const [name, start] of [
+    ["Windows The same", "ئءؤر"],
+    ["ASUS 2018 ZenUI", "ئءؤرذد"],
+    ["ASUS 2018, tablet", "ئءؤرذى"],
+    ["Wider keys The", "طثرذد"],
+    ["Android", "ذءؤر"],
+    ["Invented", "ثخجح"],
+    ["Ektebli Like", "ئءؤردى"],
+  ] as const) {
+    await page.getByRole("radio", { name }).check();
+    await expect(last).toContainText(start);
+  }
+  await shot(page, "keyboard-layouts-en");
 });
 
 test("settings: at least one language stays on", async ({ page }) => {

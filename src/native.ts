@@ -44,14 +44,26 @@ export type KeyboardSwitch =
   | "preview"
   | "vibrate"
   | "sound"
-  | "cursor";
+  | "cursor"
+  | "mixed"
+  | "commands";
+
+export type ArabicOrder =
+  "ektebli" | "windows" | "asus" | "tablet" | "wide" | "android" | "invented";
+/** Label, width, and 0: writes its label, 1: does something else, 2: empty space. */
+export type LayoutKey = [string, number, 0 | 1 | 2];
 
 export interface KeyboardOptions {
   switches: Record<KeyboardSwitch, boolean>;
   /** Short text -> what it becomes. */
   shortcuts: Record<string, string>;
   /** The order of the Arabic letters. */
-  arabic: "asus" | "android" | "wide";
+  arabic: ArabicOrder;
+  arabicLayouts: { id: ArabicOrder; rows: LayoutKey[][] }[];
+  /** How long copied texts are kept. */
+  keep: "hour" | "day" | "always";
+  /** Words never to suggest. */
+  hidden: string[];
   theme: "classic" | "auto" | "light" | "dark" | "black";
 }
 

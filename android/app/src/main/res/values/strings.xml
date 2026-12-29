@@ -18,6 +18,7 @@
     <string name="language">Speech language</string>
     <string name="space">Space</string>
     <string name="delete">Delete</string>
+    <string name="tab">Tab</string>
     <string name="enter">Enter</string>
     <string name="letters">Letters</string>
     <string name="symbols">Symbols</string>
@@ -73,4 +74,8 @@
     <string name="hide">Hide the keyboard</string>
     <string name="theme_classic">Classic</string>
     <string name="other_keyboard">Another keyboard</string>
+    <string name="hidden_word">Won’t suggest “%s” · Undo</string>
+    <string name="find_emoji">Find an emoji</string>
+    <string name="nothing_found">Nothing found</string>
+    <string name="close">Close</string>
 </resources>

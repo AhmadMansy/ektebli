@@ -14,6 +14,7 @@ import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.FrameLayout
 import android.widget.GridView
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -63,13 +64,15 @@ class Parts(val ctx: Context, val skin: Skin, private val tick: (View) -> Unit) 
 /** The bar over the keys: suggestions while writing, the tools otherwise. */
 @SuppressLint("ViewConstructor")
 class Strip(private val p: Parts, hide: () -> Unit, tools: List<Triple<Int, Int, () -> Unit>>, private val pick: (Item) -> Unit, private val hold: (Item) -> Unit) : LinearLayout(p.ctx) {
-    enum class Kind { WORD, LITERAL, PHRASE, CLIP }
-    /** [strong]: what the space bar will write. */
-    class Item(val text: String, val kind: Kind = Kind.WORD, val strong: Boolean = false)
+    enum class Kind { WORD, LITERAL, PHRASE, REPAIR, CLIP, UNHIDE }
+    /** [strong]: what the space bar will write, or the likeliest. [over]: the text it replaces, when that is not the last word. */
+    class Item(val text: String, val kind: Kind = Kind.WORD, val strong: Boolean = false, val over: String? = null)
 
     private val toolRow = p.row()
     private val words = p.row()
     private var forced = false
+    private val filled = p.row()
+    private var finder: View? = null
     private var items = emptyList<Item>()
     private val toggle = p.icon(R.drawable.ic_tools, R.string.tools) { forced = !forced; update() }
 
@@ -83,6 +86,7 @@ class Strip(private val p: Parts, hide: () -> Unit, tools: List<Triple<Int, Int,
             .apply { if (p.skin.classic) imageTintList = ColorStateList.valueOf(p.skin.soft) }, LayoutParams(0, -1, 1f))
         holder.addView(toolRow, FrameLayout.LayoutParams(-1, -1))
         holder.addView(words, FrameLayout.LayoutParams(-1, -1))
+        holder.addView(filled, FrameLayout.LayoutParams(-1, -1))
         addView(holder, LayoutParams(0, -1, 1f))
         update()
     }
@@ -92,7 +96,7 @@ class Strip(private val p: Parts, hide: () -> Unit, tools: List<Triple<Int, Int,
         items = next
         words.removeAllViews()
         for (i in next) words.addView(TextView(p.ctx).apply {
-            text = if (i.kind == Kind.LITERAL) "“${i.text}”" else i.text.replace('\n', ' ')
+            text = if (i.kind == Kind.LITERAL) "“${i.text}”" else if (i.kind == Kind.UNHIDE) p.ctx.getString(R.string.hidden_word, i.text) else i.text.replace('\n', ' ')
             textSize = if (i.kind == Kind.WORD || i.kind == Kind.LITERAL) 17f else 14f
             typeface = if (i.strong) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             setTextColor(if (i.strong) p.skin.pen else p.skin.ink)
@@ -108,12 +112,44 @@ class Strip(private val p: Parts, hide: () -> Unit, tools: List<Triple<Int, Int,
         update()
     }
 
+    /** What a password manager offers for this field: its own views, which the keyboard cannot read. */
+    fun fill(views: List<View>) {
+        filled.removeAllViews()
+        for (v in views) filled.addView(v)
+        update()
+    }
+
+    /** The search for an emoji, over the whole bar; null closes it. */
+    fun find(query: String?, found: List<String> = emptyList(), write: (String) -> Unit = {}, close: () -> Unit = {}) {
+        finder?.let(::removeView)
+        for (i in 0 until childCount) getChildAt(i).visibility = if (query == null) VISIBLE else GONE
+        finder = if (query == null) null else p.row().apply {
+            addView(p.icon(R.drawable.ic_close, R.string.close, tap = close), LayoutParams(p.dp(40), -1))
+            addView(TextView(p.ctx).apply {
+                text = query.ifEmpty { p.ctx.getString(R.string.find_emoji) }
+                textSize = 15f
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.START
+                gravity = Gravity.CENTER
+                setTextColor(if (query.isEmpty()) p.skin.soft else p.skin.ink)
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            }, LayoutParams(p.dp(if (query.isEmpty()) 200 else 110), -1))
+            val row = p.row()
+            for (e in found) row.addView(p.button(e, 0) { write(e) }.apply { textSize = 24f; setPadding(0, 0, 0, 0) }, LayoutParams(p.dp(44), -1))
+            if (found.isEmpty() && query.isNotEmpty()) row.addView(p.note(R.string.nothing_found).apply { setPadding(p.dp(8), 0, p.dp(8), 0) }, LayoutParams(-2, -1))
+            addView(HorizontalScrollView(p.ctx).apply { isHorizontalScrollBarEnabled = false; isFillViewport = true; addView(row, FrameLayout.LayoutParams(-2, -1)) }, LayoutParams(0, -1, 1f))
+        }.also { addView(it, LayoutParams(-1, -1)) }
+        if (query == null) update()
+    }
+
     private fun update() {
-        val tools = forced || items.isEmpty()
+        val fill = !forced && filled.childCount > 0
+        filled.visibility = if (fill) VISIBLE else GONE
+        val tools = forced || items.isEmpty() && !fill
         toolRow.visibility = if (tools) VISIBLE else GONE
-        words.visibility = if (tools) GONE else VISIBLE
+        words.visibility = if (tools || fill) GONE else VISIBLE
         // no suggestions: the bar is all tools, as in ZenUI
-        toggle.visibility = if (items.isEmpty()) GONE else VISIBLE
+        toggle.visibility = if (items.isEmpty() && filled.childCount == 0) GONE else VISIBLE
         toggle.imageTintList = ColorStateList.valueOf(if (tools) p.skin.pen else p.skin.soft)
     }
 }
@@ -169,8 +205,30 @@ object Panels {
         return root
     }
 
-    fun emoji(p: Parts, prefs: Prefs, groups: List<List<String>>, abc: String, write: (String) -> Unit, delete: View, back: () -> Unit): View {
+    /** What the phone's font can draw. */
+    val glyphs = Paint()
+
+    /** [emoji] in that skin tone, if it has one. */
+    fun toned(emoji: String, tone: Int) = if (tone == 0) emoji else EmojiNames.toned(emoji)[tone - 1].takeIf(glyphs::hasGlyph) ?: emoji
+
+    fun emoji(p: Parts, prefs: Prefs, groups: List<List<String>>, abc: String, pick: (String) -> Unit, write: (String) -> Unit, delete: View, search: () -> Unit, back: () -> Unit): View {
         val root = p.column()
+        val yellow by lazy { groups.flatten().associateBy(EmojiNames::plain) }
+        val tabs = p.row()
+        val tones = p.row().apply { visibility = View.GONE }
+        var open: (Int) -> Unit = {}
+        var tab = 0
+        fun choose(e: String): Boolean {
+            val base = yellow[EmojiNames.plain(e)] ?: return false
+            val all = (0..5).map { toned(base, it) }
+            if (all.distinct().size < 6) return false
+            tones.removeAllViews()
+            all.forEachIndexed { i, t -> tones.addView(p.button(t, p.skin.key) { prefs.tone = i; pick(t); open(tab) }.apply { textSize = 24f; setPadding(0, 0, 0, 0) }, p.even(1)) }
+            tones.addView(p.icon(R.drawable.ic_close, R.string.close) { open(tab) }, p.even(1))
+            tabs.visibility = View.GONE
+            tones.visibility = View.VISIBLE
+            return true
+        }
         var shown = emptyList<String>()
         val adapter = object : BaseAdapter() {
             override fun getCount() = shown.size
@@ -192,22 +250,24 @@ object Panels {
             emptyView = empty
             setOnItemClickListener { _, v, i, _ ->
                 v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
-                val e = shown[i]
-                prefs.emoji = listOf(e) + prefs.emoji.filter { it != e }
-                write(e)
+                pick(shown[i])
             }
+            setOnItemLongClickListener { _, _, i, _ -> choose(shown[i]) }
         }
-        val tabs = p.row()
-        val pen = Paint()
-        fun open(tab: Int) {
-            shown = if (tab == 0) prefs.emoji else groups[tab - 1].filter(pen::hasGlyph)
-            for (i in 0 until tabs.childCount) tabs.getChildAt(i).background = p.skin.surface(if (i == tab) p.skin.key else 0)
+        open = { next ->
+            tab = next
+            tones.visibility = View.GONE
+            tabs.visibility = View.VISIBLE
+            shown = if (tab == 0) prefs.emoji else groups[tab - 1].filter(glyphs::hasGlyph).map { toned(it, prefs.tone) }
+            for (i in 1 until tabs.childCount) tabs.getChildAt(i).background = p.skin.surface(if (i == tab + 1) p.skin.key else 0)
             adapter.notifyDataSetChanged()
             grid.setSelection(0)
         }
+        tabs.addView(p.icon(R.drawable.ic_search, R.string.find_emoji, tap = search), p.even(1))
         tabs.addView(p.icon(R.drawable.ic_recent, R.string.recent) { open(0) }, p.even(1))
         groups.forEachIndexed { i, g -> tabs.addView(p.button(g.first(), 0) { open(i + 1) }.apply { textSize = 18f; setPadding(0, 0, 0, 0) }, p.even(1)) }
         root.addView(tabs, LinearLayout.LayoutParams(-1, p.dp(40)))
+        root.addView(tones, LinearLayout.LayoutParams(-1, p.dp(40)))
         root.addView(FrameLayout(p.ctx).apply { addView(grid); addView(empty) }, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(foot(p, listOf(p.button(abc) { back() }, p.button("␣") { write(" ") }, delete)), LinearLayout.LayoutParams(-1, p.dp(46)))
         open(if (prefs.emoji.isEmpty()) 1 else 0)

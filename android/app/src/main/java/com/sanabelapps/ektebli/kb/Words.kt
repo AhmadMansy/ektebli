@@ -71,10 +71,24 @@ class Words(lines: Sequence<String>, private val near: Set<Int> = emptySet()) {
 
     class Hit(val word: String, val score: Float, val weight: Float, val cost: Float, val whole: Boolean)
 
+    val size get() = keys.size
+    fun key(i: Int) = keys[i]
+    fun word(i: Int) = words[i]
+    fun weight(i: Int) = weight[i]
+
+    /** How common [word] is, or 0 when it isn't in the list. */
+    fun weight(word: String): Float {
+        val f = fold(word)
+        var best = 0f
+        var i = from(f)
+        while (i < keys.size && keys[i] == f) { if (words[i].equals(word.replace('’', '\''), ignoreCase = true)) best = max(best, weight[i]); i++ }
+        return best
+    }
+
     /** Where keys that start with [prefix] begin. */
-    private fun from(prefix: String): Int {
-        var lo = 0
-        var hi = keys.size
+    fun from(prefix: String, start: Int = 0, end: Int = keys.size): Int {
+        var lo = start
+        var hi = end
         while (lo < hi) {
             val mid = (lo + hi) ushr 1
             if (keys[mid] < prefix) lo = mid + 1 else hi = mid

@@ -53,7 +53,7 @@ class Prefs(ctx: Context) {
         set(v) = edit { putString("kb.theme", v) }
     /** The order of the Arabic letters: see Layouts. */
     var arabic: String
-        get() = p.getString("kb.arabic", null)?.takeIf { it in ARABIC } ?: "asus"
+        get() = p.getString("kb.arabic", null)?.takeIf { it in ARABIC } ?: "ektebli"
         set(v) = edit { putString("kb.arabic", v) }
     var emoji: List<String>
         get() = p.getString("kb.emoji", null)?.split(' ')?.filter { it.isNotEmpty() }.orEmpty()
@@ -63,17 +63,32 @@ class Prefs(ctx: Context) {
         get() = runCatching { JSONObject(p.getString("kb.shortcuts", "{}")!!).let { o -> o.keys().asSequence().associateWith(o::getString) } }.getOrDefault(emptyMap())
         set(v) = edit { putString("kb.shortcuts", JSONObject(v).toString()) }
 
+    /** Words never to suggest, in lower case. */
+    var hidden: Set<String>
+        get() = p.getString("kb.hidden", null)?.split('\n')?.filter { it.isNotEmpty() }?.toSet().orEmpty()
+        set(v) = edit { putString("kb.hidden", v.joinToString("\n")) }
+    /** Skin tone of emoji: 0 yellow, 1 light to 5 dark. */
+    var tone: Int
+        get() = p.getInt("kb.tone", 0)
+        set(v) = edit { putInt("kb.tone", v.coerceIn(0, 5)) }
+    /** How long copied texts are kept: see KEEP. */
+    var keep: String
+        get() = p.getString("kb.keep", null)?.takeIf { it in KEEP } ?: "always"
+        set(v) = edit { putString("kb.keep", v) }
+    val clipLife get() = KEEP.getValue(keep)
+
     /** The person asked for their learned words to be deleted; the keyboard does it when it next opens. */
     var forget: Boolean
         get() = p.getBoolean("kb.forget", false)
         set(v) = edit { putBoolean("kb.forget", v) }
 
     companion object {
-        val ARABIC = listOf("asus", "android", "wide")
+        val ARABIC = listOf("ektebli", "windows", "asus", "tablet", "wide", "android", "invented")
+        val KEEP = mapOf("hour" to 3_600_000L, "day" to 86_400_000L, "always" to Long.MAX_VALUE)
         val THEMES = listOf("classic", "auto", "light", "dark", "black")
         val SWITCHES = mapOf(
             "suggest" to true, "correct" to true, "glide" to true, "learn" to true, "clips" to true, "numberRow" to true, "eastern" to true,
-            "capitals" to true, "period" to true, "preview" to true, "vibrate" to true, "sound" to false, "cursor" to true,
+            "capitals" to true, "period" to true, "preview" to true, "vibrate" to true, "sound" to false, "cursor" to true, "mixed" to true, "commands" to true,
         )
     }
 }

@@ -1,6 +1,11 @@
 // Makes the keyboard's word lists and emoji list (android/app/src/main/assets/kb). The results are committed;
 // run this only to change them. Words: FrequencyWords (OpenSubtitles 2018), CC BY-SA 4.0. Never-suggest list: LDNOOBW, CC BY 4.0.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+// Egyptian words, and which word follows which in Arabic and English: Egyptian Arabic-English Parallel Corpus by Mohamed
+// Abdalkader, CC BY 4.0. Which word follows which in the others: Tatoeba, CC BY 2.0 FR. Emoji names: Unicode CLDR.
+// Downloads are kept in the temp folder; unpacking Tatoeba's bz2 needs python.
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const WORDS =
@@ -8,14 +13,25 @@ const WORDS =
 const RUDE =
   "https://raw.githubusercontent.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words/master";
 const EMOJI = "https://www.unicode.org/Public/emoji/16.0/emoji-test.txt";
+const EGYPTIAN =
+  "https://huggingface.co/datasets/Mo-Abdalkader/Egyptian-Arabic-English-Parallel-Corpus/resolve/0c820cb7f2c1f418177cb757156f8a6e1c2648b5/SFT/Train/merged/train.jsonl";
+const TATOEBA = "https://downloads.tatoeba.org/exports/per_language";
+const CLDR = "https://raw.githubusercontent.com/unicode-org/cldr-json/48.0.0/cldr-json";
 const out = join(import.meta.dirname, "../android/app/src/main/assets/kb");
 mkdirSync(out, { recursive: true });
 
-const text = async (url) => {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
-  return r.text();
+const cache = join(tmpdir(), "ektebli-dicts");
+mkdirSync(cache, { recursive: true });
+const get = async (url) => {
+  const file = join(cache, url.replace(/[^a-z0-9.]+/gi, "_").slice(-120));
+  if (!existsSync(file)) {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
+    writeFileSync(file, Buffer.from(await r.arrayBuffer()));
+  }
+  return file;
 };
+const text = async (url) => readFileSync(await get(url), "utf8");
 
 const LETTERS = {
   ar: /^[ء-غف-ي]+$/,
@@ -43,6 +59,85 @@ const TINY = {
   it: "a e è i o ad ah ai al ce ci da di do dà eh ed fa fu gli ha ho il in io la le li lo lì là ma me mi ne no né oh ok se si sì so sa su sù sta te ti tu tv un va vi",
   pt: "a e é o à ah ai ao aí as às da de do dá dê ei em eu fé foi há ir já la lá lo má me na no nó né oh ok os ou pá pé só se si sé te ti tu tv um uns vi vá vê",
 };
+
+/** Slips so common that the subtitles are full of them: as unknown words they are corrected. */
+const SLIPS =
+  "wierd adress wich untill realy recieve beleive definately seperate tommorow tommorrow tomorow occured goverment freind thier alot becuase becouse didnt doesnt couldnt wouldnt shouldnt wasnt isnt arent havent hasnt thats whats".split(
+    " ",
+  );
+
+const plain = (s) => s.replace(/[\u064b-\u0652\u0670\u0640]/g, "");
+/** As fold() in Words.kt, for Arabic. */
+const fold = (s) =>
+  plain(s)
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/[ىئ]/g, "ي")
+    .replace(/ؤ/g, "و");
+
+const sentences = { ar: [], en: [] };
+for (const l of (await text(EGYPTIAN)).split("\n")) {
+  if (!l) continue;
+  const { input, output } = JSON.parse(l);
+  sentences.ar.push(plain(input));
+  sentences.en.push(output);
+}
+for (const [lang, code] of [
+  ["en", "eng"],
+  ["es", "spa"],
+  ["it", "ita"],
+  ["pt", "por"],
+]) {
+  const file = await get(`${TATOEBA}/${code}/${code}_sentences.tsv.bz2`);
+  const tsv = execFileSync(
+    "python",
+    ["-c", "import bz2,sys;sys.stdout.buffer.write(bz2.open(sys.argv[1]).read())", file],
+    { maxBuffer: 1 << 29, encoding: "utf8" },
+  );
+  sentences[lang] ??= [];
+  for (const l of tsv.split("\n")) {
+    const s = l.split("\t")[2];
+    // the site's stock characters would be in every second suggestion
+    if (s && !/\b(Tom|Mary|Maria|María|Boston|Sami|Layla|Ziri|Yanni|Skura|Mennad)\b/.test(s))
+      sentences[lang].push(s);
+  }
+}
+
+/** For the commonest words, the words that most often come next: "word TAB next next next". */
+function pairs(lang, scale, rude) {
+  const word = lang === "ar" ? /[ء-غف-ي]+|[^\sء-غف-ي]+/g : /[\p{L}'’]+|[^\s\p{L}'’]+/gu;
+  const known = new Map([...scale.keys()].map((w) => [w.toLowerCase(), w]));
+  const next = new Map();
+  for (const s of sentences[lang]) {
+    let before = "";
+    for (const [m] of s.matchAll(word)) {
+      const w = known.get(m.replace("’", "'").toLowerCase());
+      if (before && w && !rude.has(w)) {
+        const n = next.get(before) ?? next.set(before, new Map()).get(before);
+        n.set(w, (n.get(w) ?? 0) + 1);
+      }
+      before = w ? (lang === "ar" ? fold(w) : w.toLowerCase()) : "";
+    }
+  }
+  const lines = [...next]
+    .map(([w, n]) => [w, [...n].reduce((a, [, c]) => a + c, 0), n])
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 12_000)
+    .map(([w, , n]) => [
+      w,
+      [...n]
+        .filter(([, c]) => c >= 3)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 8)
+        .map(([x]) => x),
+    ])
+    .filter(([, n]) => n.length);
+  writeFileSync(
+    join(out, `${lang}.next.txt`),
+    `${lines.map(([w, n]) => `${w}\t${n.join(" ")}`).join("\n")}\n`,
+  );
+  console.log(lang, "next", lines.length);
+}
 
 for (const lang of Object.keys(LETTERS)) {
   const rude = new Set(
@@ -75,20 +170,37 @@ for (const lang of Object.keys(LETTERS)) {
     scale.set("I", scale.get("i"));
     scale.delete("i");
   }
+  if (lang === "en") for (const w of SLIPS) scale.delete(w);
   // the subtitles are in standard Arabic; people type Egyptian
-  if (lang === "ar")
+  if (lang === "ar") {
+    const spoken = new Map();
+    let all = 0;
+    for (const s of sentences.ar)
+      for (const [w] of s.matchAll(/[ء-غف-ي]+/g)) {
+        all++;
+        if (w.length > 1 && w.length <= 22 && !/(.)\1\1/.test(w))
+          spoken.set(w, (spoken.get(w) ?? 0) + 1);
+      }
+    for (const w of new Set([...found.keys(), ...spoken.keys()])) {
+      const n = spoken.get(w) ?? 0;
+      if (n < 3 && !found.has(w)) continue;
+      const share = (0.3 * (found.get(w) ?? 0)) / total + (0.7 * n) / all;
+      scale.set(w, Math.log10(share * 1e9));
+    }
     for (const w of readFileSync(join(import.meta.dirname, "egyptian.txt"), "utf8")
       .split(/\s+/)
       .filter(Boolean)) {
       const word = w.replace(/[\u064b-\u0652]/g, "");
-      scale.set(word, Math.max(scale.get(word) ?? 0, 5.4));
+      scale.set(word, Math.max(scale.get(word) ?? 0, 5.2));
     }
+  }
   const lines = [...scale]
     .sort((a, b) => b[1] - a[1])
-    .slice(0, 45_000)
+    .slice(0, lang === "ar" ? 60_000 : 45_000)
     .map(([w, z]) => `${w}\t${rude.has(w) ? 0 : Math.max(1, Math.round(z * 20))}`);
   writeFileSync(join(out, `${lang}.txt`), `${lines.join("\n")}\n`);
   console.log(lang, lines.length);
+  pairs(lang, new Map([...scale].filter(([, z]) => z > 0)), rude);
 }
 
 const groups = [];
@@ -103,3 +215,25 @@ for (const line of (await text(EMOJI)).split("\n")) {
 }
 writeFileSync(join(out, "emoji.txt"), `${groups.map((g) => g.join(" ")).join("\n")}\n`);
 console.log("emoji", groups.map((g) => g.length).join(" "));
+
+// what each emoji is called and what it is about, for the search: "emoji TAB Arabic words TAB English words"
+const names = {};
+for (const lang of ["ar", "en"]) {
+  names[lang] = {
+    ...JSON.parse(await text(`${CLDR}/cldr-annotations-full/annotations/${lang}/annotations.json`))
+      .annotations.annotations,
+    ...JSON.parse(
+      await text(
+        `${CLDR}/cldr-annotations-derived-full/annotationsDerived/${lang}/annotations.json`,
+      ),
+    ).annotationsDerived.annotations,
+  };
+}
+const words = (lang, e) => {
+  const a = names[lang][e] ?? names[lang][e.replaceAll("\ufe0f", "")] ?? {};
+  const all = [...(a.tts ?? []), ...(a.default ?? [])].join(" ").toLowerCase();
+  return [...new Set((lang === "ar" ? fold(all) : all).match(/[\p{L}\p{N}]+/gu) ?? [])].join(" ");
+};
+const named = groups.flat().map((e) => `${e}\t${words("ar", e)}\t${words("en", e)}`);
+writeFileSync(join(out, "emoji-names.txt"), `${named.join("\n")}\n`);
+console.log("emoji names", named.filter((l) => /\t./.test(l)).length, "of", named.length);

@@ -16,6 +16,7 @@
     <string name="language">لغة الكلام</string>
     <string name="space">مسافة</string>
     <string name="delete">مسح</string>
+    <string name="tab">تاب</string>
     <string name="enter">إدخال</string>
     <string name="letters">الحروف</string>
     <string name="symbols">الرموز</string>
@@ -71,4 +72,8 @@
     <string name="hide">إخفاء الكيبورد</string>
     <string name="theme_classic">كلاسيك</string>
     <string name="other_keyboard">كيبورد تاني</string>
+    <string name="hidden_word">مش هقترح «%s» · تراجع</string>
+    <string name="find_emoji">دوّر على إيموجي</string>
+    <string name="nothing_found">مفيش نتايج</string>
+    <string name="close">قفل</string>
 </resources>

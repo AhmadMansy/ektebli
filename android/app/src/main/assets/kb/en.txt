@@ -19075,7 +19075,6 @@ americas	61
 scavenger	61
 middleman	61
 garde	61
-alot	61
 crusader	61
 mcduck	61
 baa	61
@@ -29243,7 +29242,6 @@ panics	55
 brainwash	55
 perplexed	55
 hustled	55
-untill	55
 muldoon	55
 anni	55
 dinesh	55
@@ -32585,7 +32583,6 @@ appetizing	53
 mccallister	53
 baum	53
 odell	53
-realy	53
 zoltan	53
 circe	53
 contraire	53
@@ -34643,7 +34640,6 @@ densha	52
 omni	52
 tansy	52
 sine	52
-occured	52
 appropriations	52
 symbolically	52
 embarking	52
@@ -35766,7 +35762,6 @@ itv	51
 enchant	51
 balan	51
 squires	51
-wich	51
 twinge	51
 mishka	51
 yossi	51
@@ -39744,7 +39739,6 @@ xiangyang	49
 failsafe	49
 gaviria	49
 wiggles	49
-adress	49
 anglia	49
 authentication	49
 unspoiled	49
@@ -42334,7 +42328,6 @@ cobblers	48
 ataru	48
 nubia	48
 brita	48
-goverment	48
 darkseid	48
 sheepdog	48
 fein	48
@@ -43795,7 +43788,6 @@ amassing	48
 gibb	48
 ourjob	48
 shropshire	48
-tommorow	48
 ranching	48
 geranium	48
 zis	48
@@ -44998,3 +44990,11 @@ paedophiles	47
 vallarta	47
 guffawing	47
 frantz	47
+burkett	47
+pithy	47
+chamois	47
+usagi	47
+stretchy	47
+zoologist	47
+pericardium	47
+skoda	47

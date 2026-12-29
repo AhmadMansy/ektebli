@@ -7,13 +7,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.graphics.Canvas
-import android.graphics.Paint
 import android.icu.text.BreakIterator
 import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
 import android.annotation.SuppressLint
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -26,6 +25,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
+import android.view.inputmethod.InlineSuggestionsRequest
+import android.view.inputmethod.InlineSuggestionsResponse
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.InputMethodSubtype
@@ -33,32 +34,26 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.annotation.RequiresApi
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import com.sanabelapps.ektebli.asr.Dictation
 import com.sanabelapps.ektebli.kb.Erase
 import com.sanabelapps.ektebli.kb.Act
 import com.sanabelapps.ektebli.kb.Clips
+import com.sanabelapps.ektebli.kb.EmojiNames
 import com.sanabelapps.ektebli.kb.Glide
 import com.sanabelapps.ektebli.kb.Key
 import com.sanabelapps.ektebli.kb.KeyboardView
 import com.sanabelapps.ektebli.kb.Layouts
-import com.sanabelapps.ektebli.kb.Learned
 import com.sanabelapps.ektebli.kb.Panels
 import com.sanabelapps.ektebli.kb.Parts
 import com.sanabelapps.ektebli.kb.PopView
 import com.sanabelapps.ektebli.kb.Shift
 import com.sanabelapps.ektebli.kb.Skin
 import com.sanabelapps.ektebli.kb.Strip
-import com.sanabelapps.ektebli.kb.Words
 import com.sanabelapps.ektebli.kb.isWordChar
-import com.sanabelapps.ektebli.kb.lastWord
-import com.sanabelapps.ektebli.kb.matchCase
-import com.sanabelapps.ektebli.kb.previousWord
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
 
 /**
  * The keyboard: letters, symbols, numbers, a control panel, copied texts, emoji and voice, in any app.
@@ -67,22 +62,15 @@ import java.util.concurrent.Executors
  * it is needed: nothing can go out of step. Only voice uses "composing" text, for words that may still change.
  * The class keeps its first name: renaming it would turn the keyboard off on every phone that has it.
  */
-class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
-    private enum class State { IDLE, LISTENING, FINISHING }
+class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
     private enum class Panel { LETTERS, SYMBOLS, SYMBOLS2, NUMPAD, CONTROL, CLIPS, EMOJI, MENU, SIZE, VOICE }
 
     private val main = Handler(Looper.getMainLooper())
-    private val worker = Executors.newSingleThreadExecutor()
-    private val pause = Runnable { stopListening() }
-    private lateinit var prefs: Prefs
+    override lateinit var prefs: Prefs
+        private set
     private lateinit var clips: Clips
-
-    private var state = State.IDLE
-    private var ear: Ear? = null
-    private var composing = ""
-    private var typed = false // this dictation has committed text
-    private var lead: String? = null // the space between the text already there and ours
-    private var sawText = false // the app answers when asked for its text
+    private lateinit var typing: Typing
+    private val speaking by lazy { Speaking(this, this, screen) }
 
     private var panel = Panel.LETTERS
     private var alone = false // opened as the voice keyboard: "back" leaves to the one before
@@ -90,15 +78,10 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
     private var selStart = 0
     private var selEnd = 0
 
-    private class Fix(val typed: String, val written: String)
-    private var fix: Fix? = null // the last word was changed: delete brings the typed one back
-    private var glided: List<String> = emptyList() // the last word was swiped; first is what was written
-    private var autoSpace = false // the space before the cursor was ours
     private var lastSpace = 0L
     private var handShift = false // the person pressed shift
     private var shiftAt = 0L
     private var copied: Pair<String, Long>? = null
-    private var asked = 0
 
     private var skin: Skin? = null
     private var parts: Parts? = null
@@ -121,19 +104,24 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
         super.onCreate()
         prefs = Prefs(this)
         clips = Clips(File(filesDir, "clips.bin"))
+        clips.expire(prefs.clipLife, System.currentTimeMillis())
+        typing = Typing(this, filesDir) { assets.open("kb/$it").bufferedReader() }
         clipboard.addPrimaryClipChangedListener(onCopy)
     }
 
     override fun onDestroy() {
-        ear?.dictation?.cancel()
+        speaking.forget()
         clipboard.removePrimaryClipChangedListener(onCopy)
         main.removeCallbacksAndMessages(null)
-        worker.execute { learned?.save() }
-        worker.shutdown()
+        typing.close()
         super.onDestroy()
     }
 
     // ---- the field
+
+    override val connection: InputConnection? get() = currentInputConnection
+    override val field get() = Field(currentInputEditorInfo)
+    override val selected get() = selStart != selEnd
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         marked = null
@@ -142,18 +130,19 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
         if (looks() != builtFor) setInputView(onCreateInputView())
         selStart = info.initialSelStart
         selEnd = info.initialSelEnd
-        loadWords()
+        typing.load()
+        clips.expire(prefs.clipLife, System.currentTimeMillis())
         if (restarting && panel == Panel.VOICE) {
             show()
-            if (state == State.LISTENING && cleared()) restart()
+            if (speaking.state == Speaking.State.LISTENING && speaking.cleared()) speaking.restart()
             return
         }
         if (!restarting) {
-            fix = null; glided = emptyList(); autoSpace = false; selecting = false; handShift = false
+            typing.reset(); selecting = false; handShift = false
             keys?.shift = Shift.OFF
             alone = false
-            if (voiceMode() && !secret()) { openVoice(); alone = true; return }
-            open(if (numeric()) Panel.NUMPAD else Panel.LETTERS)
+            if (voiceMode() && !field.secret) { openVoice(); alone = true; return }
+            open(if (field.numeric) Panel.NUMPAD else Panel.LETTERS)
         } else {
             enterIcons()
         }
@@ -162,13 +151,14 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
 
     override fun onCurrentInputMethodSubtypeChanged(subtype: InputMethodSubtype?) {
         super.onCurrentInputMethodSubtypeChanged(subtype)
-        if (isInputViewShown && subtype?.mode == "voice" && !secret()) { openVoice(); alone = true }
+        if (isInputViewShown && subtype?.mode == "voice" && !field.secret) { openVoice(); alone = true }
     }
 
     override fun onFinishInputView(finishing: Boolean) {
-        settle()
+        speaking.settle()
         main.removeCallbacks(look)
-        worker.execute { learned?.save() }
+        typing.save()
+        strip?.fill(emptyList())
         super.onFinishInputView(finishing)
     }
 
@@ -176,8 +166,7 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
         super.onUpdateSelection(oldStart, oldEnd, start, end, compStart, compEnd)
         selStart = start
         selEnd = end
-        // the user tapped elsewhere in the text: what was said stays where it is, go on from the new place
-        if (state == State.LISTENING && composing.isNotEmpty() && compStart >= 0 && (start < compStart || end > compEnd)) restart()
+        speaking.moved(start, end, compStart, compEnd)
         if (marked == null) lookSoon()
     }
 
@@ -189,144 +178,25 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
     /** Another keyboard's mic key, or the person, chose the voice half of Ektebli. */
     private fun voiceMode() = getSystemService(InputMethodManager::class.java).currentInputMethodSubtype?.mode == "voice"
 
-    private fun action(): Int {
-        val o = currentInputEditorInfo?.imeOptions ?: return EditorInfo.IME_ACTION_NONE
-        return if (o and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) EditorInfo.IME_ACTION_NONE else o and EditorInfo.IME_MASK_ACTION
-    }
+    // ---- voice
 
-    private fun input() = currentInputEditorInfo?.inputType ?: 0
-    private fun variation(): Int = input() and (InputType.TYPE_MASK_CLASS or InputType.TYPE_MASK_VARIATION)
-    private fun numeric() = input() and InputType.TYPE_MASK_CLASS in setOf(InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_PHONE, InputType.TYPE_CLASS_DATETIME)
-
-    /** A password: never listens by itself, suggests, or remembers. */
-    private fun secret() = variation() in setOf(
-        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
-        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
-        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
-        InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD,
-    )
-
-    private fun field() = when (variation()) {
-        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
-        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS -> Layouts.Field.EMAIL
-        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI -> Layouts.Field.WEB
-        else -> Layouts.Field.TEXT
-    }
-
-    /** Ordinary writing, where words can be suggested and corrected. */
-    private fun prose() = input() and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT && !secret() && field() == Layouts.Field.TEXT &&
-        input() and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS == 0
-
-    private fun mayLearn() = prefs.on("learn") && prose() && (currentInputEditorInfo?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING == 0
-
-    /** A search box or address bar: "weather in Cairo", not "Weather in Cairo." */
-    private fun query() = action() == EditorInfo.IME_ACTION_SEARCH || action() == EditorInfo.IME_ACTION_GO ||
-        variation() == InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-
-    /** The app emptied the field under us (the message was sent). */
-    private fun cleared(): Boolean {
-        val ic = currentInputConnection ?: return false
-        val before = ic.getTextBeforeCursor(1, 0) ?: return false
-        val after = ic.getTextAfterCursor(1, 0) ?: return false
-        if (before.isNotEmpty() || after.isNotEmpty()) { sawText = true; return false }
-        return sawText && (composing.isNotEmpty() || typed)
-    }
-
-    // ---- listening
-
-    private inner class Ear : Dictation.Listener {
-        lateinit var dictation: Dictation
-
-        override fun onLevel(level: Float) { if (ear === this && state == State.LISTENING) mic?.level = level }
-
-        override fun onText(commit: String, partial: String) {
-            if (ear !== this) return
-            if (cleared()) return if (state == State.LISTENING) restart() else forget()
-            if (state == State.LISTENING) resetPause()
-            write(commit, partial)
-        }
-
-        override fun onEnd(whole: String?, error: String?) {
-            if (ear !== this) return
-            settle()
-            if (error != null) status?.setText(R.string.mic_error)
-        }
+    private val screen = object : Speaking.Screen {
+        override fun show(state: Speaking.State) = this@VoiceKeyboard.show()
+        override fun level(level: Float) { mic?.level = level }
+        override fun failed() { status?.setText(R.string.mic_error) }
     }
 
     private fun listen() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            state = State.IDLE
-            show()
-            status?.setText(R.string.mic_needed)
-            return
-        }
-        forget()
-        val e = Ear()
-        ear = e
-        state = State.LISTENING
-        e.dictation = Dictation(this, prefs.lang, e).start()
-        resetPause()
+        if (micAllowed()) return speaking.listen()
+        speaking.forget()
         show()
+        status?.setText(R.string.mic_needed)
     }
 
-    /** Lets the last words come, then rests. */
-    private fun stopListening() {
-        if (state != State.LISTENING) return
-        state = State.FINISHING
-        main.removeCallbacks(pause)
-        ear?.dictation?.stop()
-        show()
-    }
-
-    /** Ends now; words on screen stay as they are. */
-    private fun settle() {
-        if (composing.isNotEmpty()) currentInputConnection?.commitText(composing.removeSuffix("..."), 1)
-        forget()
-        show()
-    }
-
-    private fun restart() {
-        currentInputConnection?.finishComposingText()
-        listen()
-    }
-
-    private fun forget() {
-        ear?.dictation?.cancel()
-        ear = null
-        state = State.IDLE
-        composing = ""
-        typed = false
-        lead = null
-        sawText = false
-        main.removeCallbacks(pause)
-    }
-
-    /** Nothing said for a while: rest the microphone (and the battery). */
-    private fun resetPause() {
-        main.removeCallbacks(pause)
-        main.postDelayed(pause, 25_000)
-    }
-
-    private fun write(commit: String, partial: String) {
-        val ic = currentInputConnection ?: return
-        val space = lead ?: ic.getTextBeforeCursor(1, 0).let { if (it.isNullOrEmpty() || it.last().isWhitespace() || it.last() in "([{«\"'") "" else " " }.also { lead = it }
-        val final = if (query()) commit.trimEnd('.', '،', ',') else commit
-        ic.beginBatchEdit()
-        if (final.isNotEmpty()) {
-            ic.commitText((if (typed) "" else space) + final, 1)
-            typed = true
-            composing = ""
-        }
-        val next = if (partial.isEmpty()) "" else (if (typed) "" else space) + partial
-        if (next.isNotEmpty() || composing.isNotEmpty()) ic.setComposingText(next, 1)
-        composing = next
-        ic.endBatchEdit()
-    }
-
-    private fun micTapped() = when (state) {
-        State.LISTENING -> stopListening()
-        State.FINISHING -> {}
-        State.IDLE -> if (micAllowed()) listen() else openApp()
+    private fun micTapped() = when (speaking.state) {
+        Speaking.State.LISTENING -> speaking.stop()
+        Speaking.State.FINISHING -> {}
+        Speaking.State.IDLE -> if (micAllowed()) listen() else openApp()
     }
 
     private fun micAllowed() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -334,42 +204,9 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
 
     // ---- words
 
-    private val dictionaries = ConcurrentHashMap<String, Words>()
-    @Volatile private var learned: Learned? = null
-    private var nearFor = ""
-    private var shortcuts = emptyMap<String, String>()
+    override fun offer(items: List<Strip.Item>) { strip?.show(items) }
 
-    private fun loadWords() {
-        val lang = prefs.lang
-        val arabic = prefs.arabic
-        if (arabic != nearFor) { nearFor = arabic; dictionaries.remove("ar") } // other keys are neighbours now
-        shortcuts = prefs.shortcuts.mapKeys { it.key.lowercase() }
-        // the app can empty this file ("forget my words"): then what is in memory goes too
-        val file = File(filesDir, "keyboard/words.tsv")
-        if (prefs.forget) { prefs.forget = false; file.delete(); learned = null }
-        if (learned == null) learned = Learned(file)
-        if (!dictionaries.containsKey(lang)) worker.execute {
-            if (!dictionaries.containsKey(lang)) dictionaries[lang] = assets.open("kb/$lang.txt").bufferedReader().useLines { Words(it, Layouts.near(lang, arabic)) }
-            main.post { lookSoon() }
-        }
-    }
-
-    private fun before(n: Int = 64): String = if (secret()) "" else currentInputConnection?.getTextBeforeCursor(n, 0)?.toString().orEmpty()
-    private fun atSentenceStart(before: String, word: String) = before.dropLast(word.length).trimEnd(' ').let { it.isEmpty() || it.last() in ".!?؟\n" }
-
-    private fun replaceWord(old: String, new: String) = edit {
-        it.deleteSurroundingText(old.length, 0)
-        it.commitText(new, 1)
-    }
-
-    private inline fun edit(f: (InputConnection) -> Unit) {
-        val ic = currentInputConnection ?: return
-        ic.beginBatchEdit()
-        f(ic)
-        ic.endBatchEdit()
-    }
-
-    private fun lookSoon() {
+    override fun lookSoon() {
         main.removeCallbacks(look)
         main.postDelayed(look, 25)
     }
@@ -377,87 +214,25 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
     /** After every change: capitals and suggestions for where the cursor is now. */
     private fun look() {
         if (!isInputViewShown || panel == Panel.VOICE) return
-        val ic = currentInputConnection
+        val f = field
         val k = keys
         if (k != null && !handShift && k.shift != Shift.LOCK) {
-            val caps = prefs.on("capitals") && prefs.lang != "ar" && input() and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT &&
-                field() == Layouts.Field.TEXT && !secret() && (ic?.getCursorCapsMode(input()) ?: 0) != 0
+            val caps = finding == null && prefs.on("capitals") && prefs.lang != "ar" && f.text && f.keys == Layouts.Field.TEXT && !f.secret &&
+                (currentInputConnection?.getCursorCapsMode(f.type) ?: 0) != 0
             k.shift = if (caps) Shift.ON else Shift.OFF
         }
-        val mine = ++asked
-        if (panel != Panel.LETTERS) { strip?.show(emptyList()); return } // the tools stay at hand
-        val fresh = copied?.takeIf { SystemClock.elapsedRealtime() - it.second < 60_000 && !secret() }
-        val clip = listOfNotNull(fresh?.let { Strip.Item(it.first, Strip.Kind.CLIP) })
-        if (!prose() || !prefs.on("suggest") || selStart != selEnd) { strip?.show(clip); return }
-        val before = before()
-        val word = lastWord(before)
-        val previous = previousWord(before)
-        if (glided.firstOrNull() == word && word.isNotEmpty()) { strip?.show(glided.take(4).mapIndexed { i, w -> Strip.Item(w, strong = i == 0) }); return }
-        val lang = prefs.lang
-        val mayCorrect = prefs.on("correct") && lang != "ar"
-        worker.execute {
-            val items = suggest(word, previous, lang, mayCorrect)
-            main.post { if (mine == asked) strip?.show(if (word.isEmpty()) (clip + items).take(3) else items) }
-        }
-    }
-
-    private fun suggest(word: String, previous: String, lang: String, mayCorrect: Boolean): List<Strip.Item> {
-        val own = learned ?: return emptyList()
-        if (word.isEmpty()) return if (previous.isEmpty()) emptyList() else own.after(previous, 3).map { Strip.Item(it) }
-        val out = ArrayList<Strip.Item>()
-        shortcuts[word.lowercase()]?.let { out += Strip.Item(it, Strip.Kind.PHRASE, strong = true) }
-        val words = dictionaries[lang] ?: return out
-        val fixed = if (mayCorrect && out.isEmpty() && !own.knows(word)) words.correct(word) else null
-        if (fixed != null) {
-            out += Strip.Item(word, Strip.Kind.LITERAL)
-            out += Strip.Item(fixed, strong = true)
-        }
-        val scores = LinkedHashMap<String, Float>()
-        for (h in words.search(word)) scores[h.word] = h.score + own.bonus(h.word, previous)
-        for ((w, n) in own.startingWith(word)) scores[w] = maxOf(scores[w] ?: 0f, 4f + own.bonus(w, previous) + minOf(n, 10) * 0.1f)
-        scores.entries.sortedByDescending { it.value }.map { matchCase(word, it.key) }.distinct()
-            .filter { w -> out.none { it.text == w } }.take(3 - out.size.coerceAtMost(2)).forEach { out += Strip.Item(it) }
-        return out
+        if (panel != Panel.LETTERS || finding != null) { typing.lookAway(); offer(emptyList()); return } // the tools stay at hand
+        val fresh = copied?.takeIf { SystemClock.elapsedRealtime() - it.second < 60_000 && !f.secret }
+        typing.look(listOfNotNull(fresh?.let { Strip.Item(it.first, Strip.Kind.CLIP) }))
     }
 
     private fun picked(i: Strip.Item) {
-        val before = before()
-        val word = lastWord(before)
-        when (i.kind) {
-            Strip.Kind.CLIP -> { copied = null; currentInputConnection?.commitText(i.text, 1) }
-            Strip.Kind.LITERAL -> { learned?.add(word, previousWord(before), false, 2); write(" "); autoSpace = true }
-            else -> {
-                if (mayLearn() && i.kind == Strip.Kind.WORD) learned?.add(i.text, previousWord(before), atSentenceStart(before, word))
-                replaceWord(word, i.text + " ")
-                autoSpace = true
-            }
-        }
-        glided = emptyList(); fix = null
-        typedLetter()
-        lookSoon()
+        if (i.kind == Strip.Kind.CLIP) { copied = null; typing.reset(); write(i.text); lookSoon() } else typing.picked(i)
+        if (i.kind != Strip.Kind.UNHIDE) typedLetter()
     }
 
-    /** Holding a suggestion forgets it, if it was learned. */
     private fun heldSuggestion(i: Strip.Item) {
-        if (i.kind == Strip.Kind.WORD) { learned?.forget(i.text); lookSoon() }
-        if (i.kind == Strip.Kind.CLIP) { copied = null; clips.remove(i.text); lookSoon() }
-    }
-
-    /** The word is complete: expand, correct, remember. [end]: what completes it. */
-    private fun finishWord(end: String) {
-        fix = null
-        if (secret() || numeric() || selStart != selEnd) return
-        val before = before()
-        val word = lastWord(before)
-        if (word.isEmpty()) return
-        val phrase = shortcuts[word.lowercase()] // the person's own: also where nothing is suggested
-        val own = learned
-        val better = phrase ?: if (prose() && prefs.on("correct") && prefs.lang != "ar" && own?.knows(word) != true && glided.firstOrNull() != word) dictionaries[prefs.lang]?.correct(word) else null
-        if (better != null && better != word) {
-            replaceWord(word, better)
-            fix = Fix(word, better + end)
-        }
-        if (mayLearn() && phrase == null) own?.add(better ?: word, previousWord(before), atSentenceStart(before, word))
+        if (i.kind == Strip.Kind.CLIP) { copied = null; clips.remove(i.text); lookSoon() } else typing.hide(i)
     }
 
     private fun write(s: String) { currentInputConnection?.commitText(s, 1) }
@@ -468,41 +243,48 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onText(text: String) {
+        if (find { it + text }) return
         selecting(false)
-        val c = text[0]
-        val letter = c.isLetter()
-        if (letter && glided.isNotEmpty() && prose()) write(" ")
-        if (!isWordChar(c)) {
-            if (c in ".,!?:;،؟؛)" && autoSpace && before(1) == " ") edit { it.deleteSurroundingText(1, 0) }
-            finishWord(text)
-        } else {
-            fix = null
-        }
-        glided = emptyList()
-        autoSpace = false
         lastSpace = 0
-        write(text)
-        if (letter) typedLetter()
+        typing.type(text)
+        if (text[0].isLetter()) typedLetter()
         lookSoon()
     }
 
     override fun onGlide(xs: FloatArray, ys: FloatArray, map: Glide.Map) {
-        val words = dictionaries[prefs.lang] ?: return
-        val before = before()
-        val last = lastWord(before)
-        val previous = last.ifEmpty { previousWord(before) }
-        val own = learned
-        val shift = keys?.shift ?: Shift.OFF
-        val found = Glide.decode(xs, ys, map, words, { own?.bonus(it, previous) ?: 0f })
-            .map { if (shift == Shift.LOCK) it.uppercase() else if (shift == Shift.ON) it.replaceFirstChar(Char::uppercaseChar) else it }
-        if (found.isEmpty()) return
+        val found = typing.decode(xs, ys, map, keys?.shift ?: Shift.OFF).ifEmpty { return }
+        if (find { "$it ${found[0]}".trim() }) return
         selecting(false)
-        if (mayLearn() && glided.firstOrNull() == last && last.isNotEmpty()) own?.add(last, previousWord(before), atSentenceStart(before, last))
-        write(if (before.isNotEmpty() && (isWordChar(before.last()) || before.last() in ".,!?:;،؟؛")) " ${found[0]}" else found[0])
-        fix = null; autoSpace = false
-        glided = found
+        typing.glide(found)
         typedLetter()
         lookSoon()
+    }
+
+    // ---- finding an emoji by its name
+
+    private var finding: String? = null
+    private val names by lazy { assets.open("kb/emoji-names.txt").bufferedReader().useLines { EmojiNames(it) } }
+
+    /** Changes what is searched for; false: no search is open. */
+    private fun find(change: (String) -> String): Boolean {
+        val next = change(finding ?: return false).trimStart()
+        finding = next
+        typedLetter()
+        strip?.find(next, names.search(next).filter(Panels.glyphs::hasGlyph).map { Panels.toned(it, prefs.tone) }, ::emojiPicked) { toggle(Panel.EMOJI) }
+        return true
+    }
+
+    private fun findEmoji() {
+        open(Panel.LETTERS)
+        finding = ""
+        find { it }
+        look()
+    }
+
+    private fun emojiPicked(e: String) {
+        if (!field.forgetful) prefs.emoji = listOf(e) + prefs.emoji.filter { it != e }
+        typing.reset()
+        write(e)
     }
 
     // ---- keys
@@ -580,7 +362,7 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
 
     /** Moves the cursor, or the end of the selection while selecting. */
     private fun go(code: Int, meta: Int = 0) {
-        fix = null; glided = emptyList(); autoSpace = false
+        typing.reset()
         // at the edge of the text an arrow would jump to another button of the app
         if (!selecting && selStart == selEnd && atEdge(code)) return
         press(code, if (selecting) meta or SHIFTED else meta)
@@ -592,10 +374,10 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
      */
     private fun step(steps: Int): Boolean {
         val ic = currentInputConnection ?: return true
-        if (selecting || input() == InputType.TYPE_NULL) return false
+        if (selecting || field.type == InputType.TYPE_NULL) return false
         val at = selection(ic) ?: return false
         if (at.first != at.second) return false
-        fix = null; glided = emptyList(); autoSpace = false
+        typing.reset()
         val forward = (steps > 0) != rtl(ic)
         val n = kotlin.math.abs(steps)
         val text = (if (forward) ic.getTextAfterCursor(n * 16, 0) else ic.getTextBeforeCursor(n * 16, 0))?.toString() ?: return false
@@ -609,7 +391,7 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
 
     private fun atEdge(code: Int): Boolean {
         val ic = currentInputConnection ?: return true
-        if (input() == InputType.TYPE_NULL) return false // a terminal: arrows are its business
+        if (field.type == InputType.TYPE_NULL) return false // a terminal: arrows are its business
         val first = ic.getTextBeforeCursor(1, 0)?.isEmpty() == true
         val last = ic.getTextAfterCursor(1, 0)?.isEmpty() == true
         if (first && last) return true
@@ -650,7 +432,7 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onSlide(steps: Int) {
-        if (step(steps)) return
+        if (finding != null || step(steps)) return
         repeat(kotlin.math.abs(steps)) { go(if (steps > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT) }
     }
 
@@ -661,7 +443,7 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
     override fun onErase(words: Int): Int {
         val ic = currentInputConnection ?: return -1
         val m = marked ?: run {
-            if (composing.isNotEmpty() || input() == InputType.TYPE_NULL) return -1
+            if (finding != null || speaking.forming || field.type == InputType.TYPE_NULL) return -1
             val at = selection(ic) ?: return -1
             if (at.first != at.second) return -1
             Marked(ic.getTextBeforeCursor(2000, 0)?.toString() ?: return -1, at.first).also { marked = it }
@@ -676,7 +458,7 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
         marked = null
         val ic = currentInputConnection ?: return
         if (delete) {
-            fix = null; glided = emptyList(); autoSpace = false
+            typing.reset()
             selecting(false)
             ic.commitText("", 1)
         } else ic.setSelection(m.end, m.end)
@@ -684,13 +466,14 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
     }
 
     override fun onDeleteWord() {
-        fix = null; glided = emptyList()
-        if (selStart != selEnd || secret()) return delete()
-        val b = before(100)
+        if (find { it.trimEnd().substringBeforeLast(' ', "") }) return
+        typing.reset()
+        if (selected || field.secret) return delete()
+        val b = typing.before(100)
         val kept = b.trimEnd().let { t -> if (t.isNotEmpty() && isWordChar(t.last())) t.dropLastWhile(::isWordChar) else t.dropLast(1) }
         // a surrogate pair or an unreadable field: let the app delete what it sees as one character
         if (b.isEmpty() || b.trimEnd().lastOrNull()?.isSurrogate() == true) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
-        else edit { it.deleteSurroundingText(b.length - kept.length, 0) }
+        else currentInputConnection?.deleteSurroundingText(b.length - kept.length, 0)
         lookSoon()
     }
 
@@ -703,65 +486,50 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
     private fun nextLanguage(by: Int = 1) {
         prefs.lang = neighbour(by)
         langKey?.text = label(prefs.lang)
-        glided = emptyList()
-        loadWords()
-        if (panel == Panel.VOICE) { if (state != State.IDLE) { settle(); listen() } } else open(panel)
+        typing.reset()
+        typing.load()
+        val query = finding
+        if (panel != Panel.VOICE) open(panel) else if (speaking.state != Speaking.State.IDLE) { speaking.settle(); listen() }
+        if (query != null) { finding = query; find { it } }
         lookSoon()
     }
 
     private fun space() {
         if (panel == Panel.VOICE) {
-            if (composing.isNotEmpty()) { settle(); write(" "); listen() } else write(" ")
+            if (speaking.forming) { speaking.settle(); write(" "); listen() } else write(" ")
             return
         }
+        if (find { "$it " }) return
         selecting(false)
-        finishWord(" ")
+        typing.finishWord(" ")
         val now = SystemClock.uptimeMillis()
-        val b = if (now - lastSpace < 700 && prose() && prefs.on("period")) before(2) else ""
+        val b = if (now - lastSpace < 700 && field.prose && prefs.on("period")) typing.before(2) else ""
         if (b.length == 2 && b[1] == ' ' && b[0].isLetterOrDigit()) {
-            edit { it.deleteSurroundingText(1, 0); it.commitText(". ", 1) }
+            typing.reset()
+            currentInputConnection?.batch { it.deleteSurroundingText(1, 0); it.commitText(". ", 1) }
             lastSpace = 0
-        } else if (!(autoSpace && before(1) == " ")) {
-            write(" ")
-            lastSpace = now
-        }
+        } else if (typing.space()) lastSpace = now
         // now, not when the app answers: the next letter may come sooner
-        if (prefs.on("capitals") && prefs.lang != "ar" && prose() && before(2).let { it.length == 2 && it[0] in ".!?" }) keys?.shift = Shift.ON
-        autoSpace = false
-        glided = emptyList()
+        if (prefs.on("capitals") && prefs.lang != "ar" && field.prose && typing.before(2).let { it.length == 2 && it[0] in ".!?" }) keys?.shift = Shift.ON
         if (panel == Panel.SYMBOLS || panel == Panel.SYMBOLS2) open(Panel.LETTERS)
         lookSoon()
     }
 
     /** While spoken words are still forming, erases them; else what is before the cursor. */
     private fun delete() {
-        if (composing.isNotEmpty()) {
-            currentInputConnection?.setComposingText("", 1)
-            composing = ""
-            if (state == State.LISTENING) restart() else forget()
-            return
-        }
-        val f = fix
-        val g = glided.firstOrNull()
-        fix = null; glided = emptyList(); autoSpace = false
+        if (finding?.isEmpty() == true) return toggle(Panel.EMOJI)
+        if (find { it.dropLast(1) } || speaking.erase()) return
         selecting(false)
-        if (selStart == selEnd) {
-            if (f != null && before().endsWith(f.written)) {
-                replaceWord(f.written, f.typed + f.written.last())
-                if (mayLearn()) learned?.add(f.typed, "", false, 2) // meant it: don't correct it again
-                return lookSoon()
-            }
-            if (g != null && before().endsWith(g)) { replaceWord(g, ""); return lookSoon() }
-        }
-        sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+        if (!typing.undo()) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
         lookSoon()
     }
 
     private fun enter() {
-        settle()
-        val a = action()
-        finishWord("\n")
-        fix = null; glided = emptyList(); autoSpace = false
+        if (finding != null) return toggle(Panel.EMOJI)
+        speaking.settle()
+        val a = field.action
+        typing.finishWord("\n")
+        typing.reset()
         if (a == EditorInfo.IME_ACTION_NONE || a == EditorInfo.IME_ACTION_UNSPECIFIED) sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
         else currentInputConnection?.performEditorAction(a)
         lookSoon()
@@ -769,7 +537,7 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
 
     /** From voice to the letters; or, when another keyboard's mic key brought us here, back to that keyboard. */
     private fun back() {
-        settle()
+        speaking.settle()
         if (!alone) { open(Panel.LETTERS); return lookSoon() }
         @Suppress("DEPRECATION")
         val done = if (Build.VERSION.SDK_INT >= 28) switchToPreviousInputMethod()
@@ -786,8 +554,9 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
         if (d.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) return // password managers mark theirs
         if (!d.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) && !d.hasMimeType(ClipDescription.MIMETYPE_TEXT_HTML)) return
         val text = (if (c.itemCount > 0) c.getItemAt(0).text?.toString() else null) ?: return
-        // copied out of a password field we are typing in
-        if (text.isBlank() || isInputViewShown && secret()) return
+        // copied out of a password field or a private tab we are typing in
+        if (text.isBlank() || isInputViewShown && field.forgetful) return
+        clips.expire(prefs.clipLife, System.currentTimeMillis())
         clips.add(text, System.currentTimeMillis())
         copied = text to SystemClock.elapsedRealtime()
         if (panel == Panel.CLIPS && isInputViewShown) open(panel) else lookSoon()
@@ -800,14 +569,14 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
 
     private fun show() {
         status?.setText(
-            when (state) {
-                State.LISTENING -> R.string.speak
-                State.FINISHING -> R.string.finishing
-                State.IDLE -> R.string.tap_to_speak
+            when (speaking.state) {
+                Speaking.State.LISTENING -> R.string.speak
+                Speaking.State.FINISHING -> R.string.finishing
+                Speaking.State.IDLE -> R.string.tap_to_speak
             },
         )
         mic?.let {
-            it.on = state == State.LISTENING
+            it.on = speaking.state == Speaking.State.LISTENING
             it.contentDescription = getString(if (it.on) R.string.stop else R.string.tap_to_speak)
         }
     }
@@ -882,6 +651,22 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
 
     private fun toggle(p: Panel) = open(if (panel == p) Panel.LETTERS else p)
 
+    // ---- password managers
+
+    override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(info, restarting)
+        if (!restarting) strip?.fill(emptyList())
+    }
+
+    override fun onCreateInlineSuggestionsRequest(extras: Bundle): InlineSuggestionsRequest? =
+        if (Build.VERSION.SDK_INT >= 30) Autofill.request(this, skin ?: Skin(this, prefs.theme)) else null
+
+    @RequiresApi(30)
+    override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse): Boolean {
+        Autofill.inflate(this, response) { strip?.fill(it) }
+        return true
+    }
+
     private fun openVoice() {
         alone = false
         open(Panel.VOICE)
@@ -889,13 +674,14 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
     }
 
     private fun open(next: Panel) {
-        if (panel == Panel.VOICE && next != Panel.VOICE) settle()
+        if (panel == Panel.VOICE && next != Panel.VOICE) speaking.settle()
         panel = next
+        if (finding != null) { finding = null; strip?.find(null) }
         val body = body ?: return
         val p = parts ?: return
         val k = keys ?: return
         status = null; mic = null; langKey = null; enterKey = null
-        val o = Layouts.Options(prefs.lang, numberRow(), prefs.on("eastern") && !secret(), prefs.langs.size > 1, field(), prefs.arabic)
+        val o = Layouts.Options(prefs.lang, numberRow(), prefs.on("eastern") && !field.secret, prefs.langs.size > 1, field.keys, prefs.arabic)
         val layout = when (next) {
             Panel.LETTERS -> Layouts.letters(o)
             Panel.SYMBOLS -> Layouts.symbols(o, false)
@@ -907,12 +693,15 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
         val back = { open(Panel.LETTERS); lookSoon() }
         val view = if (layout != null) k.apply {
             this.layout = layout
-            glide = prefs.on("glide") && !secret()
-            this.next = if (prefs.langs.size > 1 && !prefs.on("cursor")) neighbour(1).replaceFirstChar(Char::uppercaseChar) else ""
-            preview = prefs.on("preview") && !secret()
+            glide = prefs.on("glide") && !field.secret
+            val several = prefs.langs.size > 1
+            this.next = if (several) neighbour(1).replaceFirstChar(Char::uppercaseChar) else ""
+            nextName = if (several) Layouts.NAMES[neighbour(1)].orEmpty() else ""
+            swipeLanguage = several && !prefs.on("cursor")
+            preview = prefs.on("preview") && !field.secret
         } else when (next) {
-            Panel.CLIPS -> Panels.clips(p, clips, prefs.on("clips"), abc(), ::write, back)
-            Panel.EMOJI -> Panels.emoji(p, prefs, emoji, abc(), ::write, deleteKey(p), back)
+            Panel.CLIPS -> { clips.expire(prefs.clipLife, System.currentTimeMillis()); Panels.clips(p, clips, prefs.on("clips"), abc(), ::write, back) }
+            Panel.EMOJI -> Panels.emoji(p, prefs, emoji, abc(), ::emojiPicked, ::write, deleteKey(p), ::findEmoji, back)
             Panel.MENU -> Panels.menu(p, listOf(
                 Triple(R.drawable.ic_mic, getString(R.string.voice)) { openVoice() },
                 Triple(R.drawable.ic_resize, getString(R.string.size)) { open(Panel.SIZE) },
@@ -932,7 +721,7 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
     private val emoji by lazy { assets.open("kb/emoji.txt").bufferedReader().readLines().filter { it.isNotEmpty() }.map { it.split(' ') } }
 
     private fun enterIcons() {
-        val image = when (action()) {
+        val image = when (field.action) {
             EditorInfo.IME_ACTION_SEARCH -> R.drawable.ic_search
             EditorInfo.IME_ACTION_SEND -> R.drawable.ic_send
             else -> R.drawable.ic_enter
@@ -994,38 +783,4 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener {
     }
 
     private companion object { const val SHIFTED = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON }
-
-    /** The microphone, with a halo that follows the voice. */
-    private class MicButton(ctx: Context, private val skin: Skin) : View(ctx) {
-        var on = false
-            set(v) { field = v; if (!v) level = 0f; invalidate() }
-        var level = 0f
-            set(v) { field = v; invalidate() }
-        private var halo = 0f
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val micIcon = ctx.getDrawable(R.drawable.ic_mic)!!.mutate().apply { setTint(skin.onPen) }
-        private val stopIcon = ctx.getDrawable(R.drawable.ic_stop)!!.mutate().apply { setTint(skin.onPen) }
-
-        init { isClickable = true; isFocusable = true }
-
-        override fun onDraw(c: Canvas) {
-            val (x, y) = width / 2f to height / 2f
-            val size = minOf(width, height)
-            val r = size * 0.32f
-            halo += (level - halo) * 0.35f
-            if (on) {
-                paint.color = skin.marker
-                c.drawCircle(x, y, r + (size / 2f - r) * (0.15f + 0.85f * halo), paint)
-            }
-            paint.color = if (on) skin.record else skin.pen
-            c.drawCircle(x, y, r, paint)
-            val s = (r * 0.52f).toInt()
-            val icon = if (on) stopIcon else micIcon
-            icon.setBounds(x.toInt() - s, y.toInt() - s, x.toInt() + s, y.toInt() + s)
-            icon.draw(c)
-            if (on && kotlin.math.abs(level - halo) > 0.01f) postInvalidateOnAnimation()
-        }
-
-        override fun getAccessibilityClassName(): CharSequence = "android.widget.Button"
-    }
 }
