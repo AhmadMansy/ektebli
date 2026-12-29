@@ -1,6 +1,8 @@
-<!-- mode "voice": keyboards with a mic key that follow Android's voice input setting switch to this one -->
+<!-- "voice": other keyboards' mic key, when it follows Android's voice input setting, opens Ektebli listening.
+     Both override the implicit choice, so both are on without the user picking subtypes. -->
 <input-method xmlns:android="http://schemas.android.com/apk/res/android"
     android:settingsActivity="com.sanabelapps.ektebli.MainActivity"
     android:supportsSwitchingToNextInputMethod="true">
-    <subtype android:label="@string/keyboard_name" android:imeSubtypeMode="voice" android:overridesImplicitlyEnabledSubtype="true" />
+    <subtype android:label="@string/keyboard_letters" android:imeSubtypeMode="keyboard" android:subtypeId="1" android:overridesImplicitlyEnabledSubtype="true" />
+    <subtype android:label="@string/keyboard_name" android:imeSubtypeMode="voice" android:subtypeId="2" android:isAuxiliary="true" android:overridesImplicitlyEnabledSubtype="true" />
 </input-method>

@@ -3,8 +3,8 @@ import "@fontsource/ibm-plex-sans-arabic/600.css";
 import "./styles.css";
 import { h, icon, sheet, toast } from "./dom";
 import { direction, duration, heading, langName, preview, when } from "./format";
-import { chooseLang, initLang, LANG_NAMES, lang, t } from "./i18n";
-import { type NoteMeta, native, type Status } from "./native";
+import { chooseLang, initLang, type Key, LANG_NAMES, lang, t } from "./i18n";
+import { type KeyboardSwitch, type NoteMeta, native, type Status } from "./native";
 
 const app = document.querySelector("#app") as HTMLElement;
 let status: Status;
@@ -166,7 +166,12 @@ async function transcribe() {
   if (ids.length === 1) go(`/note/${ids[0]}`);
 }
 
-function chips(options: string[], value: () => string, pick: (l: string) => void) {
+function chips(
+  options: string[],
+  value: () => string,
+  pick: (l: string) => void,
+  name?: (l: string) => string,
+) {
   const box = h("div", { class: "chips", role: "group" });
   const draw = () =>
     box.replaceChildren(
@@ -175,14 +180,14 @@ function chips(options: string[], value: () => string, pick: (l: string) => void
           "button",
           {
             class: "chip",
-            lang: l === "auto" ? lang() : l,
+            lang: name || l === "auto" ? lang() : l,
             aria: { pressed: String(l === value()) },
             onclick: () => {
               pick(l);
               draw();
             },
           },
-          l === "auto" ? t("auto") : langName(l),
+          name ? name(l) : l === "auto" ? t("auto") : langName(l),
         ),
       ),
     );
@@ -426,7 +431,123 @@ async function keyboard() {
         aria: { label: t("tryHere") },
         dir: "auto",
       }),
+      ...(await keyboardOptions()),
     ),
+  ];
+}
+
+async function keyboardOptions(): Promise<HTMLElement[]> {
+  const o = await native.keyboardOptions();
+  const switches = (...rows: [KeyboardSwitch, Key, Key?][]) =>
+    h(
+      "div",
+      { class: "checks" },
+      ...rows.map(([name, title, note]) => {
+        const box = h("input", { type: "checkbox", checked: o.switches[name] });
+        box.onchange = () => void native.setKeyboardOptions({ switches: { [name]: box.checked } });
+        return h("label", {}, box, h("span", {}, t(title), note && h("small", {}, t(note))));
+      }),
+    );
+
+  const list = h("div", { class: "shortcuts" });
+  const store = () => {
+    void native.setKeyboardOptions({ shortcuts: o.shortcuts });
+    list.replaceChildren(
+      ...Object.entries(o.shortcuts).map(([short, long]) =>
+        h(
+          "div",
+          {},
+          h("strong", { dir: "auto" }, short),
+          h("span", { dir: "auto" }, long),
+          iconButton("trash", `${t("delete")} ${short}`, () => {
+            delete o.shortcuts[short];
+            store();
+          }),
+        ),
+      ),
+    );
+  };
+  store();
+  const short = h("input", {
+    placeholder: t("kbShort"),
+    aria: { label: t("kbShort") },
+    dir: "auto",
+  });
+  const long = h("textarea", {
+    placeholder: t("kbLong"),
+    aria: { label: t("kbLong") },
+    dir: "auto",
+    rows: 2,
+  });
+  const form = h(
+    "form",
+    { class: "shortcut-form" },
+    short,
+    long,
+    h("button", { class: "small" }, t("kbAdd")),
+  );
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const key = short.value.trim().split(/\s/)[0]?.toLowerCase();
+    if (!key || !long.value.trim()) return;
+    o.shortcuts[key] = long.value.trim();
+    short.value = "";
+    long.value = "";
+    store();
+  };
+
+  const forget = async () => {
+    const yes = await sheet<boolean>(t("kbForget"), (close) => [
+      h("p", {}, t("kbForgetAsk")),
+      h("button", { class: "danger", onclick: () => close(true) }, t("kbForget")),
+      h("button", { class: "secondary", onclick: () => close() }, t("cancel")),
+    ]);
+    if (!yes) return;
+    await native.forgetWords();
+    toast(t("kbForgotten"));
+  };
+
+  const themes = {
+    auto: "themeAuto",
+    light: "themeLight",
+    dark: "themeDark",
+    black: "themeBlack",
+  } as const;
+  return [
+    h("h2", {}, t("kbUse")),
+    switches(
+      ["suggest", "kbSuggest"],
+      ["correct", "kbCorrect", "kbCorrectNote"],
+      ["glide", "kbGlide", "kbGlideNote"],
+      ["capitals", "kbCapitals"],
+      ["period", "kbPeriod"],
+    ),
+    h("h2", {}, t("kbShortcuts")),
+    h("p", {}, t("kbShortcutsNote")),
+    list,
+    form,
+    h("h2", {}, t("kbLook")),
+    switches(
+      ["numberRow", "kbNumberRow"],
+      ["eastern", "kbEastern"],
+      ["preview", "kbPreview"],
+      ["vibrate", "kbVibrate"],
+      ["sound", "kbSound"],
+    ),
+    h("h3", {}, t("kbTheme")),
+    chips(
+      Object.keys(themes),
+      () => o.theme,
+      (v) => {
+        o.theme = v as typeof o.theme;
+        void native.setKeyboardOptions({ theme: o.theme });
+      },
+      (v) => t(themes[v as typeof o.theme]),
+    ),
+    h("h2", {}, t("kbMemory")),
+    h("p", {}, t("kbMemoryNote")),
+    switches(["clips", "kbClips"], ["learn", "kbLearn"]),
+    h("button", { class: "secondary", onclick: () => void forget() }, t("kbForget")),
   ];
 }
 

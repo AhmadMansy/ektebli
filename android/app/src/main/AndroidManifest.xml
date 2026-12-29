@@ -48,10 +48,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Its own process: reading a field of our own web page from the page's process would wait for itself. -->
         <service
             android:name=".VoiceKeyboard"
+            android:process=":keyboard"
             android:exported="true"
-            android:label="@string/keyboard_name"
+            android:label="@string/keyboard_letters"
             android:permission="android.permission.BIND_INPUT_METHOD">
             <intent-filter>
                 <action android:name="android.view.InputMethod" />

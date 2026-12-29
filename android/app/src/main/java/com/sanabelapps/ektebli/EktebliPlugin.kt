@@ -184,6 +184,30 @@ class EktebliPlugin : Plugin() {
     }
 
     @PluginMethod
+    fun keyboardOptions(call: PluginCall) {
+        val switches = JSObject()
+        for (k in Prefs.SWITCHES.keys) switches.put(k, prefs.on(k))
+        val shortcuts = JSObject()
+        for ((k, v) in prefs.shortcuts) shortcuts.put(k, v)
+        call.resolve(JSObject().put("switches", switches).put("shortcuts", shortcuts).put("theme", prefs.theme))
+    }
+
+    @PluginMethod
+    fun setKeyboardOptions(call: PluginCall) {
+        call.getObject("switches")?.let { o -> for (k in o.keys()) prefs.set(k, o.getBoolean(k)) }
+        call.getObject("shortcuts")?.let { o -> prefs.shortcuts = o.keys().asSequence().associateWith { o.getString(it).orEmpty() } }
+        call.getString("theme")?.let { prefs.theme = it }
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun forgetWords(call: PluginCall) {
+        File(context.filesDir, "keyboard/words.tsv").delete()
+        prefs.forget = true
+        call.resolve()
+    }
+
+    @PluginMethod
     fun keyboardSettings(call: PluginCall) { activity.startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)); call.resolve() }
 
     @PluginMethod

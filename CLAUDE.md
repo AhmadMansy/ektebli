@@ -1,10 +1,17 @@
 # Ektebli (اكتبلي)
 
-Category M3: Capacitor 9 + TypeScript/Vite UI, native Kotlin for everything that listens, Rust (tinyasr) for recognition. The voice keyboard is fully native: it runs inside other apps, without a WebView.
+Category M3: Capacitor 9 + TypeScript/Vite UI, native Kotlin for everything that listens, Rust (tinyasr) for recognition. The keyboard is fully native: it runs inside other apps, without a WebView.
 
 - `native/`: Rust. `lib.rs` turns tinyasr events into text (`Live`, `Recording`), `android.rs` is JNI. `vendor/tinyasr` is upstream commit 39021c5, unmodified source; don't edit it.
-- `android/app/src/main/java/com/sanabelapps/ektebli/`: `asr/` (engine, microphone, file decoder), `Work.kt` (recording and transcription services), `VoiceKeyboard.kt`, `Notes.kt` (notes are files, not SQLite: a book's text is larger than a cursor window), `EktebliPlugin.kt` (bridge; types in `src/native.ts`).
+- `android/app/src/main/java/com/sanabelapps/ektebli/`: `asr/` (engine, microphone, file decoder), `Work.kt` (recording and transcription services), `VoiceKeyboard.kt` (the whole keyboard; never rename the class, phones would lose it) and `kb/` (key view, layouts, panels, words, swipe, clipboard), `Notes.kt` (notes are files, not SQLite: a book's text is larger than a cursor window), `EktebliPlugin.kt` (bridge; types in `src/native.ts`).
 - `src/`: the UI, no framework. `demo.ts` stands in for the phone in a browser.
+
+Keyboard
+- It runs in its own process (`:keyboard`): in the app's process, reading a field of our own web page deadlocks for 2 s. So settings go through `Prefs`, which reloads what the other process wrote.
+- Typed text is committed directly and the word at the cursor is read back; only voice uses composing text.
+- Arabic is suggested, never auto-corrected. Passwords: no suggestions, learning, or clipboard.
+- `assets/kb/*.txt` are committed; `node scripts/build-dicts.mjs` remakes them. Egyptian words: `scripts/egyptian.txt`.
+- `adb shell am force-stop` or a reinstall switches the emulator back to Gboard: `adb shell ime set com.sanabelapps.ektebli/.VoiceKeyboard`.
 
 Rules
 - No INTERNET permission, ever; `scripts/check-apk.mjs` enforces it. No telemetry.

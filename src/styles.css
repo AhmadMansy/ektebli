@@ -388,6 +388,9 @@ progress::-webkit-progress-value {
   gap: 12px;
   padding-bottom: 24px;
 }
+.page > * {
+  flex: none;
+}
 .page h2:not(:first-child) {
   margin-top: 20px;
 }
@@ -472,6 +475,7 @@ progress::-webkit-progress-value {
   align-items: center;
   gap: 12px;
   min-height: 48px;
+  padding-block: 6px;
   border-bottom: 1px solid var(--line);
 }
 .checks input {
@@ -540,4 +544,42 @@ progress::-webkit-progress-value {
   * {
     transition: none !important;
   }
+}
+
+/* keyboard options */
+.checks small {
+  display: block;
+  color: var(--soft);
+  font-size: 13px;
+}
+.checks input {
+  flex: none;
+}
+.shortcuts > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.shortcuts span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--soft);
+}
+.shortcut-form {
+  display: grid;
+  gap: 8px;
+}
+.shortcut-form input,
+.shortcut-form textarea {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  resize: none;
 }

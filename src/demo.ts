@@ -1,4 +1,4 @@
-import type { EktebliPlugin, Events, Note, Status } from "./native";
+import type { EktebliPlugin, Events, KeyboardOptions, Note, Status } from "./native";
 
 /** Stand-in for the phone in a desktop browser: for UI work and the Playwright tests. */
 export function createDemo(): EktebliPlugin {
@@ -45,6 +45,24 @@ export function createDemo(): EktebliPlugin {
     lang: "ar",
     langs: ["ar", "en"],
     version: "demo",
+  };
+  const options: KeyboardOptions = {
+    switches: {
+      suggest: true,
+      correct: true,
+      glide: true,
+      learn: true,
+      clips: true,
+      numberRow: true,
+      eastern: false,
+      capitals: true,
+      period: true,
+      preview: true,
+      vibrate: true,
+      sound: false,
+    },
+    shortcuts: {},
+    theme: "auto",
   };
   const listeners: { [K in keyof Events]?: ((e: Events[K]) => void)[] } = {};
   const emit = <K extends keyof Events>(k: K, e: Events[K]) => {
@@ -135,6 +153,14 @@ export function createDemo(): EktebliPlugin {
     async setLanguages(o) {
       Object.assign(status, o);
     },
+    async keyboardOptions() {
+      return structuredClone(options);
+    },
+    async setKeyboardOptions({ switches, ...o }) {
+      Object.assign(options.switches, switches);
+      Object.assign(options, o);
+    },
+    async forgetWords() {},
     async keyboardSettings() {
       status.keyboard = true;
     },

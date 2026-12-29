@@ -30,6 +30,28 @@ export interface Status {
   version: string;
 }
 
+/** Names as in Prefs.SWITCHES (App.kt). */
+export type KeyboardSwitch =
+  | "suggest"
+  | "correct"
+  | "glide"
+  | "learn"
+  | "clips"
+  | "numberRow"
+  | "eastern"
+  | "capitals"
+  | "period"
+  | "preview"
+  | "vibrate"
+  | "sound";
+
+export interface KeyboardOptions {
+  switches: Record<KeyboardSwitch, boolean>;
+  /** Short text -> what it becomes. */
+  shortcuts: Record<string, string>;
+  theme: "auto" | "light" | "dark" | "black";
+}
+
 export interface Events {
   /** Loudness 0..1 while recording. */
   level: { level: number };
@@ -55,6 +77,13 @@ export interface EktebliPlugin {
   cancel(o: { id: string }): Promise<void>;
   status(): Promise<Status>;
   setLanguages(o: { langs?: string[]; lang?: string }): Promise<void>;
+  keyboardOptions(): Promise<KeyboardOptions>;
+  setKeyboardOptions(
+    o: Partial<Omit<KeyboardOptions, "switches">> & {
+      switches?: Partial<KeyboardOptions["switches"]>;
+    },
+  ): Promise<void>;
+  forgetWords(): Promise<void>;
   keyboardSettings(): Promise<void>;
   appSettings(): Promise<void>;
   chooseKeyboard(): Promise<void>;

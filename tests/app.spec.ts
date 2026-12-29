@@ -51,6 +51,20 @@ test("keyboard set-up follows the phone's state", async ({ page }) => {
   await expect(page.locator(".steps .done")).toHaveCount(3);
 });
 
+test("keyboard options and shortcuts", async ({ page }) => {
+  await open(page, "en", "#/keyboard");
+  await expect(page.getByLabel("Swipe typing")).toBeChecked();
+  await page.getByLabel("Shortcut").fill("omw");
+  await page.getByLabel("Full text").fill("On my way!");
+  await page.getByRole("button", { name: "Add" }).click();
+  await expect(page.locator(".shortcuts")).toContainText("On my way!");
+  await shot(page, "keyboard-options-en");
+  await page.getByRole("button", { name: "Delete omw" }).click();
+  await expect(page.locator(".shortcuts > div")).toHaveCount(0);
+  await page.getByRole("button", { name: "Black" }).click();
+  await expect(page.getByRole("button", { name: "Black" })).toHaveAttribute("aria-pressed", "true");
+});
+
 test("settings: at least one language stays on", async ({ page }) => {
   await open(page, "en", "#/settings");
   await page.getByLabel("English").click();
