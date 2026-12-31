@@ -6,6 +6,7 @@ import com.sanabelapps.ektebli.kb.Clips
 import com.sanabelapps.ektebli.kb.Glide
 import com.sanabelapps.ektebli.kb.Layouts
 import com.sanabelapps.ektebli.kb.Learned
+import com.sanabelapps.ektebli.kb.Taps
 import com.sanabelapps.ektebli.kb.Words
 import com.sanabelapps.ektebli.kb.fold
 import com.sanabelapps.ektebli.kb.lastWord
@@ -165,7 +166,7 @@ class KeyboardTest {
         val rnd = Random(7)
         val latin = "hello world this keyboard morning thanks please tomorrow where going coffee night friend message really because"
         val arabic = "السلام عليكم صباح الخير النهارده عشان مدرسة موبايل حبيبي شكرا كتير فلوس القاهرة محمد"
-        for ((lang, order) in listOf("en" to "") + Prefs.ARABIC.map { "ar" to it }) {
+        for ((lang, order) in listOf("en" to "") + (Prefs.ARABIC - "keypad").map { "ar" to it }) {
             val words = if (lang == "en") en else load("ar", order)
             val list = if (lang == "en") latin else arabic
             val map = centers(lang, order)
@@ -188,6 +189,55 @@ class KeyboardTest {
             println("glide $lang $order: first $first, top5 $top of ${all.size * 5}; $missed")
             assertTrue("$lang $order $first/${all.size * 5}", first > all.size * 5 * 0.75)
             assertTrue("$lang $order $top", top > all.size * 5 * 0.9)
+        }
+    }
+
+    @Test
+    fun twelveKeysFindTheWord() {
+        val texts = mapOf(
+            "en" to "hello how are you today i will be home at five please call me when you can thanks for the message see you tomorrow morning we need to talk about the work and the house because my friend is coming with his family this weekend and they want to eat something good",
+            "ar" to "ازيك عامل ايه النهارده انا رايح الشغل دلوقتي وهكلمك لما ارجع البيت محتاجين نشتري عيش ولبن من السوق شكرا على الرسالة اشوفك بكرة الصبح عشان عندي ميعاد مع الدكتور السلام عليكم ورحمة الله الحمد لله كل حاجة تمام يا صاحبي",
+        )
+        for ((lang, text) in texts) {
+            val words = load(lang)
+            val taps = Taps(words, lang)
+            fun slots(w: String) = Taps.letters(w).map { c -> Taps.Slot(Taps.keys(lang).firstOrNull { c in it } ?: Taps.keys(lang).first { fold("$c") in it }) }
+            val all = text.split(" ").filter { words.weight(it) > 0f }
+            var first = 0
+            var shown = 0
+            var slow = 0L
+            val missed = ArrayList<String>()
+            val next = File("src/main/assets/kb/$lang.next.txt").readLines().filter { '\t' in it }.associate { it.substringBefore('\t') to it.substringAfter('\t').split(" ") }
+            for ((i, w) in all.withIndex()) {
+                val usual = next[all.getOrNull(i - 1)?.let { if (lang == "ar") fold(it) else it }].orEmpty()
+                val t = slots(w)
+                for (n in 1..t.size) { val at = System.nanoTime(); taps.find(t.take(n)); slow = maxOf(slow, System.nanoTime() - at) }
+                val got = taps.find(t) { if (it in usual) 1.5f else 0f }.words.map(::fold)
+                if (got.firstOrNull() == fold(w)) first++ else missed += "$w->$got"
+                if (fold(w) in got) shown++
+            }
+            println("twelve $lang: first $first, shown $shown of ${all.size}, slowest ${slow / 1000} us; not in list ${text.split(" ").filter { words.weight(it) == 0f }}; $missed")
+            assertTrue("$lang $first/${all.size}", first > all.size * 0.7)
+            assertTrue("$lang $shown/${all.size}", shown > all.size * 0.93)
+        }
+        val t = Taps(en, "en")
+        fun k(vararg n: Int) = n.map { Taps.Slot(Taps.keys("en")[it - 2]) }
+        assertTrue(t.find(k(4, 3, 5, 5, 6)).let { it.sure && it.words.first() == "hello" })
+        assertEquals("a chosen letter must be there", "gone", t.find(listOf(Taps.Slot("g")) + k(6, 6, 3).toMutableList().also { it[1] = Taps.Slot("n") }).words.first())
+        assertEquals("Hello", t.find(listOf(Taps.Slot("ghi", true)) + k(3, 5, 5, 6)).words.first())
+        assertEquals("the person's own word", "zyxgb", t.find(k(9, 9, 9, 4, 2), own = listOf("zyxgb")).words.first())
+        assertFalse(t.find(k(9, 9, 9, 9, 9, 9)).sure)
+    }
+
+    @Test
+    fun splitLeavesRoomInTheMiddle() {
+        for ((lang, order) in listOf("en" to "ektebli") + (Prefs.ARABIC - "keypad").map { "ar" to it }) {
+            val whole = Layouts.letters(Layouts.Options(lang, true, true, true, arabic = order)).rows
+            val halves = Layouts.letters(Layouts.Options(lang, true, true, true, arabic = order, split = true)).rows
+            for (r in 0 until whole.lastIndex) {
+                assertEquals("$order keeps its keys", whole[r].filter { it.act != Act.GAP }.map { it.label }, halves[r].filter { it.act != Act.GAP }.map { it.label })
+                assertEquals(whole[r].size + 1, halves[r].size)
+            }
         }
     }
 }

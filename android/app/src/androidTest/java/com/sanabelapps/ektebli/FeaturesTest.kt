@@ -1,5 +1,6 @@
 package com.sanabelapps.ektebli
 
+import android.text.InputType
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -279,5 +280,61 @@ class FeaturesTest : Fingers() {
             assertEquals(121, Regex("<w:bidi/>").findAll(x).count())
         }
         docx.copyTo(File(ctx.getExternalFilesDir(null), "t.docx"), true)
+    }
+
+    @Test
+    fun twelveKeysWriteWords() {
+        Prefs(ctx).keypad = true
+        open()
+        SystemClock.sleep(2500) // the word list is read when the keyboard opens
+        for (k in listOf("g h i", "d e f", "j k l", "j k l", "m n o")) finger(k)
+        becomes("Hello")
+        shot("keypad")
+        finger("Delete")
+        wait("four letters") { if (text().length == 4) true else null }
+        finger("m n o")
+        becomes("Hello")
+        finger("Space")
+        for (k in listOf("g h i", "m n o", "m n o", "d e f")) finger(k) // good, home, gone...
+        becomes("Hello good")
+        SystemClock.sleep(600) // the bar is drawn a moment later
+        finger("home")
+        becomes("Hello home ")
+        finger("Capital letters")
+        finger("a b c")
+        wait("a capital") { if (text().removePrefix("Hello home ").firstOrNull()?.isUpperCase() == true) true else null }
+        open(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        key("q") // no guessing in a password
+    }
+
+    @Test
+    fun arabicLettersInOtherOrders() {
+        Prefs(ctx).apply { lang = "ar"; arabic = "keypad" }
+        open()
+        SystemClock.sleep(2500)
+        for (k in listOf("س ش ص ض", "ف ق ك ل م", "د ذ ر ز", "ا ء")) finger(k)
+        becomes("شكرا")
+        shot("keypad-ar")
+        for (order in listOf("phonetic", "azerty", "alphabet", "tablet")) {
+            Prefs(ctx).arabic = order
+            open()
+            type("سلام")
+            becomes("سلام")
+            shot("order-$order")
+        }
+    }
+
+    @Test
+    fun splitOnAWideScreen() {
+        Prefs(ctx).set("split", true)
+        open()
+        sh("settings put system accelerometer_rotation 0")
+        sh("settings put system user_rotation 1")
+        try {
+            wait("a gap in the middle") { val t = seen("t")?.let(::middle); val y = seen("y")?.let(::middle); if (t != null && y != null && y.first - t.first > 3 * (middle(key("y")).first.let { middle(key("u")).first - it })) true else null }
+            shot("split")
+            type("hi")
+            wait("hi") { if (text().equals("hi", true)) true else null }
+        } finally { sh("settings put system user_rotation 0"); SystemClock.sleep(1500) }
     }
 }

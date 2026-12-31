@@ -36,6 +36,14 @@ class Suggest(private val open: (String) -> BufferedReader) {
 
     fun words(lang: String): Words? = words[lang]
 
+    /** The words that usually come after [previous] in this language. */
+    fun usual(previous: String, lang: String): Set<String> = next[lang]?.get(if (lang == "ar") fold(previous) else previous.lowercase())?.split(' ')?.toSet().orEmpty()
+
+    private val taps = ConcurrentHashMap<String, Taps>()
+    fun taps(lang: String): Taps? = taps[lang]
+    /** Slow: for the twelve keys. */
+    fun loadTaps(lang: String) { if (!taps.containsKey(lang)) taps[lang] = Taps(words[lang] ?: return, lang) }
+
     /** The language of a word: its letters tell Arabic, the keys tell the rest. */
     private fun of(word: String, o: Options) = if (isArabic(word)) "ar" else if (o.lang != "ar") o.lang else o.langs.firstOrNull { it != "ar" } ?: "en"
 

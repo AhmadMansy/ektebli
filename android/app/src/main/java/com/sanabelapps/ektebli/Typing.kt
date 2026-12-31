@@ -8,6 +8,7 @@ import com.sanabelapps.ektebli.kb.Learned
 import com.sanabelapps.ektebli.kb.Shift
 import com.sanabelapps.ektebli.kb.Strip
 import com.sanabelapps.ektebli.kb.Suggest
+import com.sanabelapps.ektebli.kb.Taps
 import com.sanabelapps.ektebli.kb.isWordChar
 import com.sanabelapps.ektebli.kb.lastWord
 import com.sanabelapps.ektebli.kb.previousWord
@@ -29,6 +30,8 @@ class Typing(private val desk: Desk, files: File, private val suggest: Suggest) 
 
     private var fix: Fix? = null // the last word was changed: delete brings the typed one back
     private var glided: List<String> = emptyList() // the last word was swiped; first is what was written
+    private val taps = ArrayList<Taps.Slot>() // the word came from the twelve keys, one of these for each letter
+    private var tapped = Taps.Found(emptyList(), false) // what they may mean; first is what was written
     private var autoSpace = false // the space before the cursor was ours
 
     /** Takes in the settings, and reads the word lists that are missing. */
@@ -44,6 +47,7 @@ class Typing(private val desk: Desk, files: File, private val suggest: Suggest) 
             suggest.load(lang, arabic)
             main.post { desk.lookSoon() }
         }
+        if (p.twelve) p.lang.let { l -> if (suggest.taps(l) == null) worker.execute { suggest.loadTaps(l) } }
     }
 
     fun save() = worker.execute { learned?.save() }
@@ -55,7 +59,9 @@ class Typing(private val desk: Desk, files: File, private val suggest: Suggest) 
     }
 
     /** The cursor went elsewhere: what was known about the last word no longer holds. */
-    fun reset() { fix = null; glided = emptyList(); autoSpace = false }
+    fun reset() { fix = null; glided = emptyList(); autoSpace = false; untap() }
+    private fun untap() { taps.clear(); tapped = Taps.Found(emptyList(), false) }
+    private fun guessed(word: String) = word.isNotEmpty() && tapped.words.firstOrNull() == word
 
     fun before(n: Int = 64): String = if (desk.field.secret) "" else desk.connection?.getTextBeforeCursor(n, 0)?.toString().orEmpty()
     private fun atSentenceStart(before: String, word: String) = before.dropLast(word.length).trimEnd(' ').let { it.isEmpty() || it.last() in ".!?؟\n" }
@@ -72,6 +78,8 @@ class Typing(private val desk: Desk, files: File, private val suggest: Suggest) 
     /** Suggestions for where the cursor is now. [first]: what goes before them, [clip]: what was just copied. */
     fun look(first: List<Strip.Item>, clip: List<Strip.Item>) {
         val mine = ++asked
+        // the choice between words is part of typing on twelve keys, not a suggestion
+        if (tapped.words.isNotEmpty() && desk.field.prose && !desk.selected && guessed(lastWord(before()))) return desk.offer(tapped.words.mapIndexed { i, w -> Strip.Item(w, strong = i == 0) })
         if (!desk.field.prose || !desk.prefs.on("suggest") || desk.selected) return desk.offer((first + clip).take(MOST))
         val before = before()
         val word = lastWord(before)
@@ -100,7 +108,7 @@ class Typing(private val desk: Desk, files: File, private val suggest: Suggest) 
                 autoSpace = true
             }
         }
-        glided = emptyList(); fix = null
+        glided = emptyList(); fix = null; untap()
         desk.lookSoon()
     }
 
@@ -109,7 +117,7 @@ class Typing(private val desk: Desk, files: File, private val suggest: Suggest) 
         if (i.kind != Strip.Kind.WORD && i.kind != Strip.Kind.REPAIR) return
         desk.prefs.hidden += i.text.lowercase()
         learned?.forget(i.text)
-        glided = emptyList()
+        glided = emptyList(); untap()
         load()
         lookAway()
         desk.offer(listOf(Strip.Item(i.text, Strip.Kind.UNHIDE)))
@@ -123,17 +131,50 @@ class Typing(private val desk: Desk, files: File, private val suggest: Suggest) 
         val before = before()
         val word = lastWord(before)
         if (word.isEmpty()) return
+        val guess = guessed(word)
+        // half a word, because the list has none for these keys, is not worth remembering; letters chosen one by one are
+        val known = !guess || tapped.sure || taps.any { it.letters.length == 1 }
+        untap()
         val phrase = options.shortcuts[word.lowercase()] // the person's own: also where nothing is suggested
-        val better = phrase ?: if (f.prose && glided.firstOrNull() != word) suggest.correct(word, previousWord(before), options) else null
+        val better = phrase ?: if (f.prose && glided.firstOrNull() != word && !guess) suggest.correct(word, previousWord(before), options) else null
         if (better != null && better != word) {
             replaceWord(word, better)
             fix = Fix(word, better + end)
         }
-        if (mayLearn() && phrase == null) learned?.add(better ?: word, previousWord(before), atSentenceStart(before, word))
+        if (mayLearn() && phrase == null && known) learned?.add(better ?: word, previousWord(before), atSentenceStart(before, word))
     }
+
+    /** One of the twelve keys, or ([letters] being one) a letter chosen from it. */
+    fun tap(letters: String, upper: Boolean) {
+        if (desk.selected) { write(""); untap() }
+        if (glided.isNotEmpty()) { write(" "); glided = emptyList() }
+        val before = before()
+        val word = lastWord(before)
+        // going on with a word that was not tapped: its letters are certain
+        if (!guessed(word)) { untap(); Taps.letters(word).mapTo(taps) { Taps.Slot("$it", it.isUpperCase()) } }
+        fix = null
+        autoSpace = false
+        taps += Taps.Slot(letters, upper)
+        guess(word, previousWord(before))
+    }
+
+    private fun guess(old: String, previous: String) {
+        val own = learned
+        val usual = suggest.usual(previous, desk.prefs.lang)
+        val found = suggest.taps(desk.prefs.lang)?.find(taps, own?.often().orEmpty(), options.hidden) { (own?.bonus(it, previous) ?: 0f) + (if (it in usual) 1.5f else 0f) } ?: Taps.Found(emptyList(), false)
+        // nothing whole: the beginning of the likeliest longer word, else what stood there and the key's first letter
+        val text = if (found.sure) found.words[0] else {
+            val start = found.words.firstOrNull()?.let { w -> var n = 0; w.takeWhile { c -> if (Taps.letters("$c").isNotEmpty()) n++; n <= taps.size } }
+            start ?: if (taps.size == 1 || old.length >= taps.size) old.take(taps.size).ifEmpty { first(taps[0]) } else old + first(taps.last())
+        }
+        replaceWord(old, text)
+        tapped = Taps.Found(listOf(text) + found.words.filter { it != text }, found.sure)
+    }
+    private fun first(s: Taps.Slot) = s.letters.take(1).let { if (s.upper) it.uppercase() else it }
 
     fun type(text: String) {
         val c = text[0]
+        if (taps.isNotEmpty() && text.length == 1 && c.isLetter()) return tap(text, c.isUpperCase())
         if (c.isLetter() && glided.isNotEmpty() && desk.field.prose) write(" ")
         if (!isWordChar(c)) {
             if (c in ".,!?:;،؟؛)" && autoSpace && before(1) == " ") desk.connection?.deleteSurroundingText(1, 0)
@@ -141,7 +182,7 @@ class Typing(private val desk: Desk, files: File, private val suggest: Suggest) 
         } else {
             fix = null
         }
-        glided = emptyList()
+        glided = emptyList(); untap()
         autoSpace = false
         write(text)
     }
@@ -179,6 +220,12 @@ class Typing(private val desk: Desk, files: File, private val suggest: Suggest) 
     fun undo(): Boolean {
         val f = fix
         val g = glided.firstOrNull()
+        val word = lastWord(before())
+        if (!desk.selected && taps.isNotEmpty() && guessed(word)) { // the last tap, not the last letter: the word may change
+            taps.removeAt(taps.lastIndex)
+            if (taps.isEmpty()) { replaceWord(word, ""); reset() } else guess(word, previousWord(before()))
+            return true
+        }
         reset()
         if (desk.selected) return false
         if (f != null && before().endsWith(f.written)) {

@@ -297,6 +297,15 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
         lookSoon()
     }
 
+    override fun onLetters(letters: String, upper: Boolean) {
+        back = null
+        selecting(false)
+        lastSpace = 0
+        typing.tap(letters, upper)
+        typedLetter()
+        lookSoon()
+    }
+
     override fun onGlide(xs: FloatArray, ys: FloatArray, map: Glide.Map) {
         val found = typing.decode(xs, ys, map, keys?.shift ?: Shift.OFF).ifEmpty { return }
         if (find { "$it ${found[0]}".trim() }) return
@@ -326,6 +335,7 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
     }
 
     private fun seek(what: Panel) {
+        plain = true
         open(Panel.LETTERS)
         seeking = what
         finding = ""
@@ -640,7 +650,7 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
         typing.load()
         val query = finding
         if (panel != Panel.VOICE) open(panel) else if (speaking.state != Speaking.State.IDLE) { speaking.settle(); listen() }
-        if (query != null) { finding = query; find { it } }
+        if (query != null) { plain = true; open(Panel.LETTERS); finding = query; find { it } }
         lookSoon()
     }
 
@@ -734,6 +744,8 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
         if (talking && speaking.state == Speaking.State.IDLE) main.post { if (talking) { talking = false; if (panel == Panel.VOICE) { open(Panel.LETTERS); lookSoon() } } }
     }
 
+    /** Too wide for two thumbs to meet: a tablet, an open foldable, a phone on its side. */
+    private fun roomy() = resources.configuration.screenWidthDp >= 600 && prefs.hand == 0 && !prefs.floating
     private fun wide() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     /** A sideways phone has no height to spare. */
     private fun numberRow() = prefs.on("numberRow") && !wide()
@@ -909,6 +921,9 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
         listen()
     }
 
+    /** The next letters are for a search, where no word list can guess: one letter to a key. */
+    private var plain = false
+
     private fun open(next: Panel) {
         if (panel == Panel.VOICE && next != Panel.VOICE) speaking.settle()
         panel = next
@@ -917,7 +932,10 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
         val p = parts ?: return
         val k = keys ?: return
         status = null; mic = null; langKey = null; enterKey = null; note = null
-        val o = Layouts.Options(prefs.lang, numberRow(), prefs.on("eastern") && !field.secret, prefs.langs.size > 1, field.keys, prefs.arabic, computerRow())
+        val guess = field.prose && !plain
+        plain = false
+        val o = Layouts.Options(prefs.lang, numberRow(), prefs.on("eastern") && !field.secret, prefs.langs.size > 1, field.keys, prefs.arabic.takeIf { guess || it != "keypad" } ?: "ektebli", computerRow(),
+            prefs.keypad && guess, prefs.on("split") && roomy())
         val layout = when (next) {
             Panel.LETTERS -> Layouts.letters(o)
             Panel.SYMBOLS -> Layouts.symbols(o, false)
@@ -939,7 +957,7 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
             gap = prefs.gap / 3f
             held = emptySet()
             thumb = this@VoiceKeyboard.thumb.takeIf { prefs.on("thumb") && !field.secret }
-            tag = "${prefs.lang}/${prefs.arabic}/${prefs.hand}/${prefs.floating}/${wide()}/"
+            tag = "${prefs.lang}/${prefs.arabic}/${prefs.hand}/${prefs.floating}/${wide()}/${if (o.split) "split/" else ""}"
         } else when (next) {
             Panel.CLIPS -> { clips.expire(prefs.clipLife, System.currentTimeMillis()); Panels.clips(p, clips, prefs.on("clips"), abc(), ::write, { seek(Panel.CLIPS) }, back) }
             Panel.EMOJI -> Panels.emoji(p, prefs, emoji, abc(), ::emojiPicked, ::write, deleteKey(p), { seek(Panel.EMOJI) }, back)

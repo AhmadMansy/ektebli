@@ -304,7 +304,7 @@ class EktebliPlugin : Plugin() {
         val phrases = JSArray()
         for ((name, items) in prefs.phrases) phrases.put(JSObject().put("name", name).put("items", JSArray(items)))
         call.resolve(JSObject().put("phrases", phrases).put("names", JSArray(prefs.names)).put("tools", JSArray(prefs.tools)).put("allTools", JSArray(Prefs.TOOLS)).put("mostTools", Prefs.MOST_TOOLS)
-            .put("colors", JSArray(prefs.colors.map { "#%06x".format(it and 0xFFFFFF) })).put("photo", Prefs.photo(context).exists()).put("switches", switches).put("shortcuts", shortcuts).put("theme", prefs.theme).put("arabic", prefs.arabic).put("arabicLayouts", layouts)
+            .put("colors", JSArray(prefs.colors.map { "#%06x".format(it and 0xFFFFFF) })).put("photo", Prefs.photo(context).exists()).put("switches", switches).put("shortcuts", shortcuts).put("theme", prefs.theme).put("arabic", prefs.arabic).put("arabicLayouts", layouts).put("keypad", prefs.keypad)
             .put("keep", prefs.keep).put("hidden", JSArray(prefs.hidden)))
     }
 
@@ -314,6 +314,7 @@ class EktebliPlugin : Plugin() {
         call.getObject("shortcuts")?.let { o -> prefs.shortcuts = o.keys().asSequence().associateWith { o.getString(it).orEmpty() } }
         call.getString("theme")?.let { prefs.theme = it }
         call.getString("arabic")?.let { prefs.arabic = it }
+        call.getBoolean("keypad")?.let { prefs.keypad = it }
         call.getString("keep")?.let { prefs.keep = it }
         call.getArray("names")?.let { prefs.names = it.toList<String>() }
         call.getArray("tools")?.let { prefs.tools = it.toList<String>() }

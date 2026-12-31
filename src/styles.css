@@ -408,6 +408,11 @@ progress::-webkit-progress-value {
   line-height: 32px;
   text-align: center;
 }
+.layout .many {
+  font-size: 14px;
+  white-space: nowrap;
+  word-spacing: -1px;
+}
 .layout .act {
   opacity: 0.5;
 }

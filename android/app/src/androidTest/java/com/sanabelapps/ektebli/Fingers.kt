@@ -46,7 +46,7 @@ abstract class Fingers {
         ui.serviceInfo = ui.serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
         sh("am kill com.sanabelapps.ektebli:keyboard")
         File(ctx.filesDir, "clips.bin").delete()
-        Prefs(ctx).apply { langs = listOf("ar", "en"); lang = "en"; hidden = emptySet(); forget = true; arabic = "ektebli"; emoji = emptyList(); tone = 0; floating = false; floatAt = 0.5f to 0.8f; theme = "classic"; tools = Prefs.USUAL_TOOLS; phrases = emptyList(); names = emptyList(); for ((k, v) in Prefs.SWITCHES) set(k, v) }
+        Prefs(ctx).apply { langs = listOf("ar", "en"); lang = "en"; hidden = emptySet(); forget = true; arabic = "ektebli"; keypad = false; emoji = emptyList(); tone = 0; floating = false; floatAt = 0.5f to 0.8f; theme = "classic"; tools = Prefs.USUAL_TOOLS; phrases = emptyList(); names = emptyList(); for ((k, v) in Prefs.SWITCHES) set(k, v) }
         sh("settings put secure show_ime_with_hard_keyboard 1") // an emulator has a real keyboard
         sh("ime enable com.sanabelapps.ektebli/.VoiceKeyboard")
         sh("ime set com.sanabelapps.ektebli/.VoiceKeyboard")

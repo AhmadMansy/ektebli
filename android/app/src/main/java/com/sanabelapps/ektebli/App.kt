@@ -66,6 +66,12 @@ class Prefs(ctx: Context) {
     var arabic: String
         get() = p.getString("kb.arabic", null)?.takeIf { it in ARABIC } ?: "ektebli"
         set(v) = edit { putString("kb.arabic", v) }
+    /** Twelve keys, with several letters each, for the other languages. */
+    var keypad: Boolean
+        get() = p.getBoolean("kb.keypad", false)
+        set(v) = edit { putBoolean("kb.keypad", v) }
+    /** The keys of the language in use are twelve. */
+    val twelve get() = if (lang == "ar") arabic == "keypad" else keypad
     var emoji: List<String>
         get() = p.getString("kb.emoji", null)?.split(' ')?.filter { it.isNotEmpty() }.orEmpty()
         set(v) = edit { putString("kb.emoji", v.take(48).joinToString(" ")) }
@@ -143,7 +149,7 @@ class Prefs(ctx: Context) {
         set(v) = edit { putBoolean("kb.forget", v) }
 
     companion object {
-        val ARABIC = listOf("ektebli", "windows", "asus", "android", "iphone", "wide", "invented")
+        val ARABIC = listOf("ektebli", "windows", "asus", "android", "iphone", "wide", "phonetic", "azerty", "alphabet", "tablet", "keypad", "invented")
         val KEEP = mapOf("hour" to 3_600_000L, "day" to 86_400_000L, "always" to Long.MAX_VALUE)
         val THEMES = listOf("classic", "auto", "light", "dark", "black", "own", "photo")
         val TOOLS = listOf("emoji", "numpad", "control", "clips", "voice", "phrases", "text", "size", "language", "float", "undo", "menu")
@@ -156,7 +162,7 @@ class Prefs(ctx: Context) {
         val SWITCHES = mapOf(
             "suggest" to true, "correct" to true, "glide" to true, "learn" to true, "clips" to true, "numberRow" to true, "eastern" to true,
             "capitals" to true, "period" to true, "preview" to true, "vibrate" to true, "sound" to false, "cursor" to true, "mixed" to true, "commands" to true,
-            "keys" to false, "thumb" to true, "fillers" to false, "audio" to false,
+            "keys" to false, "thumb" to true, "fillers" to false, "audio" to false, "split" to false,
         )
     }
 }

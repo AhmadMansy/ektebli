@@ -73,7 +73,9 @@ export function createDemo(): EktebliPlugin {
       thumb: true,
       fillers: false,
       audio: false,
+      split: false,
     },
+    keypad: false,
     shortcuts: {},
     arabic: "ektebli",
     arabicLayouts: (
@@ -84,6 +86,11 @@ export function createDemo(): EktebliPlugin {
         ["android", "1234567890_/ضصثقفغعهخحج/شسيبلاتنمكط/ذءؤرىةوزظد<"],
         ["iphone", "1234567890_/ضصثقفغعهخحج/شسيبلاتنمكة/ءظطذدزروى<<"],
         ["wide", "1234567890/ضصقفغعهخحج/شسيبلاتنمك/طثرذدةوزظ<"],
+        ["phonetic", "1234567890_/قشعرتطويهةث/اسدفغحجكلضظ/زخصذبنمءى<<"],
+        ["azerty", "_1234567890_/ضصثقفغعهخحجد/شسيبلاتنمكطذ/ئءؤرﻻىةوزظ<<"],
+        ["alphabet", "1234567890_/زرذدخحجثتبا/كقفغعظطضصشس/ىةءيوهنمل<<"],
+        ["tablet", "1234567890<<</ضصثقفغعهخحجـ_/<شسيبلاتنمكطد/ئءؤرذىةوزظ<<<"],
+        ["keypad", "؟,ب ت ة ث,ا ء,</س ش ص ض,د ذ ر ز,ج ح خ,0/ن ه و ي,ف ق ك ل م,ط ظ ع غ,-"],
         ["invented", "1234567890_/ضزقفونكهذىظ/طةدريالتشغء/ثخجحبمعسصئ<"],
       ] as const
     ).map(([id, rows]) => ({
@@ -91,7 +98,7 @@ export function createDemo(): EktebliPlugin {
       rows: rows
         .split("/")
         .map((r) =>
-          [...r].map(
+          (r.includes(",") ? r.split(",") : [...r]).map(
             (c): LayoutKey => (c === "<" ? ["", 1, 1] : c === "_" ? ["", 1, 2] : [c, 1, 0]),
           ),
         ),

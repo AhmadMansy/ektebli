@@ -56,7 +56,8 @@ export type KeyboardSwitch =
   | "keys"
   | "thumb"
   | "fillers"
-  | "audio";
+  | "audio"
+  | "split";
 
 /** Buttons of the bar above the keys; as in Prefs.TOOLS. */
 export type Tool =
@@ -79,7 +80,18 @@ export interface Phrases {
 }
 
 export type ArabicOrder =
-  "ektebli" | "windows" | "asus" | "android" | "iphone" | "wide" | "invented";
+  | "ektebli"
+  | "windows"
+  | "asus"
+  | "android"
+  | "iphone"
+  | "wide"
+  | "phonetic"
+  | "azerty"
+  | "alphabet"
+  | "tablet"
+  | "keypad"
+  | "invented";
 /** Label, width, and 0: writes its label, 1: does something else, 2: empty space. */
 export type LayoutKey = [string, number, 0 | 1 | 2];
 
@@ -90,6 +102,8 @@ export interface KeyboardOptions {
   /** The order of the Arabic letters. */
   arabic: ArabicOrder;
   arabicLayouts: { id: ArabicOrder; rows: LayoutKey[][] }[];
+  /** Twelve keys for the Latin letters. */
+  keypad: boolean;
   /** How long copied texts are kept. */
   keep: "hour" | "day" | "always";
   /** Words never to suggest. */

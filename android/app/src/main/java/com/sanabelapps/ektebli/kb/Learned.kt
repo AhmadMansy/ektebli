@@ -59,6 +59,10 @@ class Learned(private val file: File) {
         return words.values.filter { it.count >= 2 && fold(it.form).startsWith(t) }.map { it.form to it.count }
     }
 
+    /** Words that count as this person's. */
+    @Synchronized
+    fun often() = words.values.filter { it.count >= 2 }.map { it.form }
+
     @Synchronized
     fun after(previous: String, count: Int): List<String> =
         pairs[previous.lowercase()]?.entries?.sortedByDescending { it.value }?.take(count)?.map { words[it.key]?.form ?: it.key }.orEmpty()

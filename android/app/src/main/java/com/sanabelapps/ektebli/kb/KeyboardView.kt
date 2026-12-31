@@ -28,6 +28,8 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
         /** Finger down, for the click and the vibration. */
         fun onPress(key: Key)
         fun onText(text: String)
+        /** A key with several letters: one of them is meant. */
+        fun onLetters(letters: String, upper: Boolean)
         fun onAct(act: Act, repeat: Int)
         /** Slid along the space bar: move the cursor. */
         fun onSlide(steps: Int)
@@ -233,7 +235,7 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
                 if (found != t.words) on.onPress(k)
                 t.words = if (found < 0) n else found
             }
-            k.act == null && glide && layout.letters && k.label[0].isLetter() && touches.size == 1 -> {
+            k.act == null && glide && layout.letters && k.letters.isEmpty() && k.label[0].isLetter() && touches.size == 1 -> {
                 if (!t.gliding && hypot(x - t.x, y - t.y) > keyWidth * 0.9f) { t.gliding = true; removeCallbacks(t.hold); pop.hide() }
             }
             k.act == null && !t.box.hit.contains(x, y) -> { // slid to another key: that one counts
@@ -283,7 +285,7 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
         }
     }
 
-    private fun run(k: Key) = if (k.act != null) on.onAct(k.act, 0) else on.onText(cased(k.text))
+    private fun run(k: Key) = if (k.act != null) on.onAct(k.act, 0) else if (k.letters.isNotEmpty()) on.onLetters(k.letters, shift != Shift.OFF) else on.onText(cased(k.text))
 
     private fun end(t: Touch) { removeCallbacks(t.hold); removeCallbacks(t.again) }
 
@@ -297,7 +299,7 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
     override fun onDetachedFromWindow() { release(); super.onDetachedFromWindow() }
 
     private fun cased(s: String) = if (layout.letters && shift != Shift.OFF && s.length <= 2 && s != "ß") s.uppercase() else s
-    private fun label(k: Key) = if (k.act == null) cased(k.label) else k.label
+    private fun label(k: Key) = if (k.letters.isNotEmpty() && shift != Shift.OFF) k.label.uppercase() else if (k.act == null) cased(k.label) else k.label
 
     private fun left(): Float { val a = IntArray(2); val b = IntArray(2); getLocationInWindow(a); pop.getLocationInWindow(b); return (a[0] - b[0]).toFloat() }
     private fun top(): Float { val a = IntArray(2); val b = IntArray(2); getLocationInWindow(a); pop.getLocationInWindow(b); return (a[1] - b[1]).toFloat() }

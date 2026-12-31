@@ -241,6 +241,26 @@ const ar = {
   "theme-dark": "غامق",
   iphone: "آيفون",
   iphoneNote: "زي كيبورد أبل العربي. الـ ة في الصف الأوسط، و ئ و ؤ بالضغط المطوّل.",
+  phonetic: "بصوت الحروف الإنجليزي",
+  phoneticNote: "ب مكان B و س مكان S. مناسب لو حافظ الكيبورد الإنجليزي أكتر.",
+  azerty: "أزيرتي",
+  azertyNote:
+    "زي ويندوز في المغرب والجزائر وتونس: الـ ذ جنب الـ ط، والعلامات الفرنسي تحت الأرقام بالضغط المطوّل.",
+  alphabet: "أ ب ت ث",
+  alphabetNote: "الحروف بترتيبها، من اليمين. سهل تلاقي الحرف، بس الكتابة أبطأ.",
+  tablet: "شاشة كبيرة",
+  tabletNote:
+    "للتابلت: المسح و Enter في آخر الصفوف اللي فوق، ومعاهم Tab وزرار التشكيل. المفاتيح ضيقة على الموبايل.",
+  keypad: "١٢ زرار",
+  keypadNote:
+    "زي الموبايلات القديمة: دوسة واحدة على زرار كل حرف، والكيبورد يعرف الكلمة. دوس مطوّل لحرف بعينه.",
+  kbLatin: "الحروف الإنجليزي",
+  qwerty: "كيبورد كامل (QWERTY)",
+  qwertyNote: "زرار لكل حرف.",
+  latinKeypadNote: "abc على زرار واحد، والكيبورد يعرف الكلمة. دوس مطوّل لحرف بعينه.",
+  kbLayouts: "ترتيب الحروف",
+  kbSplit: "كيبورد مقسوم نصين",
+  kbSplitNote: "على التابلت، أو والموبايل بالعرض: نص تحت كل صباع.",
 };
 
 const en: typeof ar = {
@@ -498,6 +518,27 @@ const en: typeof ar = {
   "theme-dark": "Dark",
   iphone: "iPhone",
   iphoneNote: "Apple's Arabic keyboard. ة is in the middle row; hold for ئ and ؤ.",
+  phonetic: "Sounds like English",
+  phoneticNote: "ب is on B, س is on S. For fingers that know the English keys better.",
+  azerty: "AZERTY",
+  azertyNote:
+    "Windows as sold in North Africa: ذ is beside ط, and holding a digit gives its French sign.",
+  alphabet: "Alphabetical",
+  alphabetNote: "أ ب ت ث in order, from the right. Letters are easy to find, but typing is slower.",
+  tablet: "Big screen",
+  tabletNote:
+    "For tablets: delete and enter end the upper rows, with Tab and a tashkeel key. Narrow on a phone.",
+  keypad: "12 keys",
+  keypadNote:
+    "Like the old phones: press each letter's key once and the keyboard finds the word. Hold a key for one certain letter.",
+  kbLatin: "English and other Latin letters",
+  qwerty: "Full keyboard (QWERTY)",
+  qwertyNote: "A key for each letter.",
+  latinKeypadNote:
+    "abc on one key, and the keyboard finds the word. Hold a key for one certain letter.",
+  kbLayouts: "Letter layouts",
+  kbSplit: "Split keyboard",
+  kbSplitNote: "On a tablet, or with the phone on its side: half under each thumb.",
 };
 
 export type Key = keyof typeof ar;

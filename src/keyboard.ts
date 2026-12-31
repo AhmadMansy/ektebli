@@ -45,7 +45,15 @@ const switches = (o: Options, ...rows: [KeyboardSwitch, Key, Key?][]) =>
 export async function keyboard(part?: string) {
   const o = await native.keyboardOptions();
   if (part === "letters")
-    return page(t("kbArabic"), h("p", {}, t("kbArabicNote")), ...layoutPicker(o), tryBox());
+    return page(
+      t("kbLayouts"),
+      h("p", {}, t("kbArabicNote")),
+      h("h2", {}, t("kbArabic")),
+      ...layoutPicker(o),
+      h("h2", {}, t("kbLatin")),
+      latinPicker(o),
+      tryBox(),
+    );
   if (part === "typing") return typing(o);
   if (part === "bar") return page(t("kbTools"), h("p", {}, t("kbToolsNote")), toolPicker(o));
   if (part === "look") return look(o);
@@ -60,7 +68,7 @@ export async function keyboard(part?: string) {
     ready && tryBox(),
     group(
       "kbUse",
-      row("letters", t("kbArabic"), "#/keyboard/letters", t(o.arabic)),
+      row("letters", t("kbLayouts"), "#/keyboard/letters", t(o.arabic)),
       row("pencil", t("kbTyping"), "#/keyboard/typing"),
       row("phrases", t("kbTexts"), "#/keyboard/phrases", count > 0 && String(count)),
     ),
@@ -157,6 +165,7 @@ function look(o: Options) {
       o,
       ["numberRow", "kbNumberRow"],
       ["eastern", "kbEastern"],
+      ["split", "kbSplit", "kbSplitNote"],
       ["keys", "kbKeys", "kbKeysNote"],
     ),
     h("h2", {}, t("kbPress")),
@@ -282,6 +291,23 @@ function memory(o: Options) {
   );
 }
 
+function latinPicker(o: Options) {
+  const one = (keypad: boolean, title: Key, note: Key) => {
+    const box = h("input", { type: "radio", name: "latin", checked: o.keypad === keypad });
+    box.onchange = () => {
+      o.keypad = keypad;
+      void native.setKeyboardOptions({ keypad });
+    };
+    return h("label", {}, h("span", {}, t(title), h("small", {}, t(note))), box);
+  };
+  return h(
+    "div",
+    { class: "card", role: "radiogroup", aria: { label: t("kbLatin") } },
+    one(false, "qwerty", "qwertyNote"),
+    one(true, "keypad", "latinKeypadNote"),
+  );
+}
+
 /** A picture of the chosen order of Arabic letters, and the orders to choose from. */
 function layoutPicker(o: KeyboardOptions) {
   const picture = h("div", { class: "layout", dir: "ltr", aria: { hidden: "true" } });
@@ -292,7 +318,11 @@ function layoutPicker(o: KeyboardOptions) {
           "div",
           {},
           ...row.map(([label, width, kind]) => {
-            const key = h("span", { class: ["", "act", "gap"][kind] as string }, label);
+            const key = h(
+              "span",
+              { class: label.length > 4 ? "many" : (["", "act", "gap"][kind] as string) },
+              label,
+            );
             key.style.flexGrow = String(width);
             return key;
           }),

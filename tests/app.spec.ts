@@ -84,7 +84,7 @@ test("keyboard options and shortcuts", async ({ page }) => {
 
 test("every Arabic layout can be chosen and shows its picture", async ({ page }) => {
   await open(page, "en", "#/keyboard/letters");
-  await expect(page.getByRole("radio")).toHaveCount(7);
+  await expect(page.getByRole("radio")).toHaveCount(14); // 12 Arabic, 2 Latin
   await expect(page.getByRole("radio", { name: "Ektebli Like" })).toBeChecked();
   const last = page.locator(".layout > div").last();
   for (const [name, start] of [
@@ -94,12 +94,22 @@ test("every Arabic layout can be chosen and shows its picture", async ({ page })
     ["Wider keys The", "طثرذد"],
     ["Samsung and Google", "ذءؤر"],
     ["Invented", "ثخجح"],
+    ["Sounds like English", "زخصذ"],
+    ["AZERTY Windows", "ئءؤرﻻ"],
+    ["Alphabetical", "ىةءي"],
+    ["Big screen", "ئءؤرذى"],
+    ["12 keys Like the old", "ن ه و ي"],
     ["Ektebli Like", "ئءؤردى"],
   ] as const) {
     await page.getByRole("radio", { name }).check();
     await expect(last).toContainText(start);
   }
   await shot(page, "keyboard-layouts-en");
+  await page.getByRole("radio", { name: "12 keys abc" }).check();
+  await expect(page.getByRole("radio", { name: "Ektebli Like" })).toBeChecked();
+  await page.getByRole("radio", { name: "12 keys Like the old" }).check();
+  await page.locator(".layout").scrollIntoViewIfNeeded();
+  await shot(page, "keyboard-keypad-en");
 });
 
 test("settings: languages, theme, about", async ({ page }) => {
