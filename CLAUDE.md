@@ -14,6 +14,7 @@ Keyboard
 - The layout copies the ASUS ZenUI keyboard (Ahmed's old one, from screenshots): key order, held keys, symbols, numpad, control cross, bar order, "classic" theme. Ask before moving keys.
 - Slide left from delete: words get selected, back restores, lifting deletes. So a tap on delete acts on release.
 - Swipe over space: cursor (Ahmed needs it); a flick (`FLICK` ms, `FAR` dp, `KeyboardView`) changes the language, and any swipe does if the "cursor" switch is off. Hold space, then lift: next language. Arabic letter orders (`Layouts.ARABIC_ROWS`, chosen in the app with pictures drawn from the same data): ektebli (default: Windows with only د moved), windows, asus (ZenUI 2018 on phones; shown as "Classic phone"), android (Google's and Samsung's, which are the same), iphone (iOS "Arabic - Standard"), wide, phonetic (the Mac's published order plus the letters it hides), azerty (Windows' Arabic 102 AZERTY), alphabet (from the right), tablet (ZenUI on tablets; shown as "Big screen", never as ASUS), keypad (12 keys), invented.
+- The layouts are also in the keyboard's own menu, as pictures (`Panels.layouts`); choosing one of another language changes the language.
 - 12 keys (`kb/Taps.kt`, also for Latin letters: `Prefs.keypad`): one tap a letter, the word list guesses, `Typing.guess` rewrites the word in the field at each tap, delete takes back a tap. Passwords, addresses and the emoji and clipboard searches get the ordinary letters. "split" only works from 600 dp wide (`roomy()`).
 - Hold 1@#: voice.
 - Arabic is suggested, never auto-corrected. So are Franco (3amel → عامل), English in Arabic letters (بروجكت → project) and hamza. Passwords: no suggestions, learning, or clipboard. Private tabs (`Field.forgetful`): nothing typed, copied or picked is remembered; everything that saves must ask it.
@@ -32,7 +33,7 @@ Rules
 - Apache 2.0: no GPL code. After adding a library: `NOTICE` and `node scripts/licences.mjs`.
 - No INTERNET permission, ever; `scripts/check-apk.mjs` enforces it. No telemetry.
 - One language per recognition (a TinyASR limit). Files detect it; live speech uses the chosen one.
-- Every string in Arabic (Egyptian) and English: `src/i18n.ts`, `res/values`, `res/values-ar`.
+- Every string in Arabic (simple modern فصحى, not Egyptian; the name اكتبلي stays) and English: `src/i18n.ts`, `res/values`, `res/values-ar`. The Egyptian texts wait in `src/egyptian.ts` and `android/egyptian/strings.xml`, outside the app, to be offered as a choice later; not in `values-ar-rEG`, which Egyptian phones would show by themselves.
 - Models in the APK end in `.z`, not `.gz`: Android's build tools unpack `.gz` assets.
 - Start `TranscribeService` with the platform `startForeground`: `ServiceCompat` drops the `mediaProcessing` type and Android 15+ crashes.
 

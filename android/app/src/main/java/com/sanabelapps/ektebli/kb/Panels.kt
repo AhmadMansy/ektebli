@@ -3,6 +3,7 @@ package com.sanabelapps.ektebli.kb
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.text.TextUtils
@@ -22,6 +23,36 @@ import android.widget.TextView
 import com.sanabelapps.ektebli.Prefs
 import com.sanabelapps.ektebli.R
 
+/** A small picture of a layout, drawn from the keys themselves. */
+@SuppressLint("ViewConstructor")
+private class Picture(ctx: Context, private val skin: Skin, private val rows: List<List<Key>>) : View(ctx) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+
+    override fun onDraw(c: Canvas) {
+        val dp = resources.displayMetrics.density
+        val high = height.toFloat() / rows.size
+        rows.forEachIndexed { r, row ->
+            val unit = width / row.sumOf { it.weight.toDouble() }.toFloat()
+            var x = 0f
+            for (k in row) {
+                val wide = k.weight * unit
+                if (k.act != Act.GAP) {
+                    paint.color = if (k.act == null) skin.key else skin.dim
+                    c.drawRoundRect(x + dp / 2, r * high + dp / 2, x + wide - dp / 2, (r + 1) * high - dp / 2, 2 * dp, 2 * dp, paint)
+                    if (k.act == null) {
+                        paint.color = skin.ink
+                        paint.textSize = high * 0.62f
+                        val room = wide - 2 * dp
+                        paint.measureText(k.label).let { if (it > room) paint.textSize *= room / it }
+                        c.drawText(k.label, x + wide / 2, (r + 0.5f) * high - (paint.ascent() + paint.descent()) / 2, paint)
+                    }
+                }
+                x += wide
+            }
+        }
+    }
+}
+
 /** Small views in the keyboard's colours. */
 class Parts(val ctx: Context, val skin: Skin, private val tick: (View) -> Unit) {
     fun feel(v: View) = tick(v)
@@ -36,6 +67,9 @@ class Parts(val ctx: Context, val skin: Skin, private val tick: (View) -> Unit) 
         contentDescription = ctx.getString(say)
         setOnClickListener { tick(it); tap() }
     }
+
+    /** The way back to the letters, the same in every panel. */
+    fun back(run: () -> Unit) = icon(R.drawable.ic_letters, R.string.back_to_keyboard, skin.key, run)
 
     fun button(label: String, color: Int = skin.key, tap: () -> Unit) = TextView(ctx).apply {
         text = label
@@ -175,7 +209,7 @@ object Panels {
     /** Keys that every panel needs to get back to writing. */
     private fun foot(p: Parts, keys: List<View>) = p.row().apply { for (k in keys) addView(k, p.even()) }
 
-    fun clips(p: Parts, clips: Clips, on: Boolean, abc: String, write: (String) -> Unit, find: () -> Unit, back: () -> Unit): View {
+    fun clips(p: Parts, clips: Clips, on: Boolean, write: (String) -> Unit, find: () -> Unit, back: () -> Unit): View {
         val list = p.column()
         val root = p.column()
         fun fill() {
@@ -224,7 +258,7 @@ object Panels {
         }
         fill()
         root.addView(ScrollView(p.ctx).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(foot(p, listOf(p.button(abc) { back() }, p.icon(R.drawable.ic_search, R.string.find_clip, p.skin.key, find), p.button(p.ctx.getString(R.string.clear_clips)) { clips.clear(); fill() })), LinearLayout.LayoutParams(-1, p.dp(46)))
+        root.addView(foot(p, listOf(p.back(back), p.icon(R.drawable.ic_search, R.string.find_clip, p.skin.key, find), p.button(p.ctx.getString(R.string.clear_clips)) { clips.clear(); fill() })), LinearLayout.LayoutParams(-1, p.dp(46)))
         return root
     }
 
@@ -234,7 +268,7 @@ object Panels {
     /** [emoji] in that skin tone, if it has one. */
     fun toned(emoji: String, tone: Int) = if (tone == 0) emoji else EmojiNames.toned(emoji)[tone - 1].takeIf(glyphs::hasGlyph) ?: emoji
 
-    fun emoji(p: Parts, prefs: Prefs, groups: List<List<String>>, abc: String, pick: (String) -> Unit, write: (String) -> Unit, delete: View, search: () -> Unit, back: () -> Unit): View {
+    fun emoji(p: Parts, prefs: Prefs, groups: List<List<String>>, pick: (String) -> Unit, write: (String) -> Unit, delete: View, search: () -> Unit, back: () -> Unit): View {
         val root = p.column()
         val yellow by lazy { groups.flatten().associateBy(EmojiNames::plain) }
         val tabs = p.row()
@@ -292,7 +326,7 @@ object Panels {
         root.addView(tabs, LinearLayout.LayoutParams(-1, p.dp(40)))
         root.addView(tones, LinearLayout.LayoutParams(-1, p.dp(40)))
         root.addView(FrameLayout(p.ctx).apply { addView(grid); addView(empty) }, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(foot(p, listOf(p.button(abc) { back() }, p.button("␣") { write(" ") }, delete)), LinearLayout.LayoutParams(-1, p.dp(46)))
+        root.addView(foot(p, listOf(p.back(back), p.button("␣") { write(" ") }, delete)), LinearLayout.LayoutParams(-1, p.dp(46)))
         open(if (prefs.emoji.isEmpty()) 1 else 0)
         return root
     }
@@ -312,7 +346,41 @@ object Panels {
         }
     }
 
-    fun size(p: Parts, prefs: Prefs, abc: String, changed: () -> Unit, back: () -> Unit): View {
+    class Choice(val name: Int, val rows: List<List<Key>>, val on: Boolean, val pick: () -> Unit)
+
+    private val LAYOUT_NAMES = mapOf(
+        "ektebli" to R.string.keyboard_letters, "windows" to R.string.layout_windows, "asus" to R.string.layout_asus, "android" to R.string.layout_android,
+        "iphone" to R.string.layout_iphone, "wide" to R.string.layout_wide, "phonetic" to R.string.layout_phonetic, "azerty" to R.string.layout_azerty,
+        "alphabet" to R.string.layout_alphabet, "tablet" to R.string.layout_tablet, "keypad" to R.string.layout_keypad, "invented" to R.string.layout_invented,
+    )
+    fun layoutName(id: String) = LAYOUT_NAMES.getValue(id)
+
+    /** The orders of the letters, as pictures. */
+    fun layouts(p: Parts, choices: List<Choice>, back: () -> Unit): View {
+        val on = if (p.skin.dark) p.skin.marker else 0xFFFFE04A.toInt()
+        val list = p.column()
+        val across = if (p.ctx.resources.configuration.screenWidthDp >= 600) 3 else 2
+        for (some in choices.chunked(across)) {
+            val row = p.row()
+            for (c in some) row.addView(p.column().apply {
+                background = p.skin.surface(if (c.on) on else 0)
+                isSelected = c.on
+                contentDescription = p.ctx.getString(c.name)
+                setPadding(p.dp(6), p.dp(6), p.dp(6), p.dp(4))
+                addView(Picture(p.ctx, p.skin, c.rows), LinearLayout.LayoutParams(-1, p.dp(60)))
+                addView(TextView(p.ctx).apply { setText(c.name); textSize = 13f; gravity = Gravity.CENTER; setTextColor(p.skin.ink); maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, p.dp(4), 0, 0) }, LinearLayout.LayoutParams(-1, -2))
+                setOnClickListener { p.feel(it); c.pick() }
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(p.dp(3), p.dp(3), p.dp(3), p.dp(3)) })
+            repeat(across - some.size) { row.addView(View(p.ctx), p.even()) }
+            list.addView(row, LinearLayout.LayoutParams(-1, -2))
+        }
+        val root = p.column()
+        root.addView(ScrollView(p.ctx).apply { isScrollbarFadingEnabled = false; addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(foot(p, listOf(p.back(back))), LinearLayout.LayoutParams(-1, p.dp(46)))
+        return root
+    }
+
+    fun size(p: Parts, prefs: Prefs, changed: () -> Unit, back: () -> Unit): View {
         fun s(id: Int) = p.ctx.getString(id)
         val on = if (p.skin.dark) p.skin.marker else 0xFFFFE04A.toInt()
         fun set(f: () -> Unit) = { f(); changed() }
@@ -329,13 +397,13 @@ object Panels {
                 p.button(s(R.string.number_row), if (prefs.on("numberRow")) on else p.skin.key, set { prefs.set("numberRow", !prefs.on("numberRow")) }),
                 p.button("${s(R.string.theme)}: ${s(theme)}", tap = set { Prefs.THEMES.filter { it != "photo" || Prefs.photo(p.ctx).exists() }.let { all -> prefs.theme = all[(all.indexOf(prefs.theme) + 1) % all.size] } }),
             ),
-            listOf(p.button(abc) { back() }),
+            listOf(p.back(back)),
         )
         return p.column().apply { for (r in rows) addView(foot(p, r), LinearLayout.LayoutParams(-1, 0, 1f)) }
     }
 
     /** Ready messages, by folder. */
-    fun phrases(p: Parts, folders: List<Pair<String, List<String>>>, abc: String, write: (String) -> Unit, edit: () -> Unit, back: () -> Unit): View {
+    fun phrases(p: Parts, folders: List<Pair<String, List<String>>>, write: (String) -> Unit, edit: () -> Unit, back: () -> Unit): View {
         val root = p.column()
         val list = p.column()
         val tabs = p.row()
@@ -361,12 +429,12 @@ object Panels {
             open(0)
         }
         root.addView(ScrollView(p.ctx).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(foot(p, listOf(p.button(abc) { back() }, p.button(p.ctx.getString(R.string.edit_phrases)) { edit() })), LinearLayout.LayoutParams(-1, p.dp(46)))
+        root.addView(foot(p, listOf(p.back(back), p.button(p.ctx.getString(R.string.edit_phrases)) { edit() })), LinearLayout.LayoutParams(-1, p.dp(46)))
         return root
     }
 
     /** Changes to the selected text, or to all of it. */
-    fun text(p: Parts, abc: String, entries: List<Pair<Int, () -> Unit>>, back: () -> Unit): Pair<View, TextView> {
+    fun text(p: Parts, entries: List<Pair<Int, () -> Unit>>, back: () -> Unit): Pair<View, TextView> {
         val say = TextView(p.ctx).apply {
             setText(R.string.text_hint)
             textSize = 13f
@@ -377,7 +445,7 @@ object Panels {
         val root = p.column()
         root.addView(say, LinearLayout.LayoutParams(-1, p.dp(28)))
         for (two in entries.chunked(2)) root.addView(foot(p, two.map { (name, run) -> p.button(p.ctx.getString(name), tap = run) }), LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(foot(p, listOf(p.button(abc) { back() })), LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(foot(p, listOf(p.back(back))), LinearLayout.LayoutParams(-1, 0, 1f))
         return root to say
     }
 }

@@ -73,7 +73,7 @@ import kotlin.concurrent.thread
  * The class keeps its first name: renaming it would turn the keyboard off on every phone that has it.
  */
 class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
-    private enum class Panel { LETTERS, SYMBOLS, SYMBOLS2, NUMPAD, CONTROL, CLIPS, EMOJI, MENU, SIZE, PHRASES, TEXT, VOICE }
+    private enum class Panel { LETTERS, SYMBOLS, SYMBOLS2, NUMPAD, CONTROL, CLIPS, EMOJI, MENU, SIZE, LAYOUTS, PHRASES, TEXT, VOICE }
 
     private val main = Handler(Looper.getMainLooper())
     override lateinit var prefs: Prefs
@@ -727,8 +727,6 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
     // ---- view
 
     private fun label(lang: String) = if (lang == "ar") "ع" else lang.uppercase()
-    private fun abc() = if (prefs.lang == "ar") "أبج" else "ABC"
-
     private fun show() {
         status?.setText(
             when (speaking.state) {
@@ -959,27 +957,52 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
             thumb = this@VoiceKeyboard.thumb.takeIf { prefs.on("thumb") && !field.secret }
             tag = "${prefs.lang}/${prefs.arabic}/${prefs.hand}/${prefs.floating}/${wide()}/${if (o.split) "split/" else ""}"
         } else when (next) {
-            Panel.CLIPS -> { clips.expire(prefs.clipLife, System.currentTimeMillis()); Panels.clips(p, clips, prefs.on("clips"), abc(), ::write, { seek(Panel.CLIPS) }, back) }
-            Panel.EMOJI -> Panels.emoji(p, prefs, emoji, abc(), ::emojiPicked, ::write, deleteKey(p), { seek(Panel.EMOJI) }, back)
-            Panel.PHRASES -> Panels.phrases(p, prefs.phrases, abc(), { typing.reset(); write(Dates.fill(it, java.time.LocalDateTime.now())) }, ::openApp, back)
-            Panel.TEXT -> Panels.text(p, abc(), textTools, back).let { (v, say) -> note = say; v }
+            Panel.CLIPS -> { clips.expire(prefs.clipLife, System.currentTimeMillis()); Panels.clips(p, clips, prefs.on("clips"), ::write, { seek(Panel.CLIPS) }, back) }
+            Panel.EMOJI -> Panels.emoji(p, prefs, emoji, ::emojiPicked, ::write, deleteKey(p), { seek(Panel.EMOJI) }, back)
+            Panel.PHRASES -> Panels.phrases(p, prefs.phrases, { typing.reset(); write(Dates.fill(it, java.time.LocalDateTime.now())) }, ::openApp, back)
+            Panel.TEXT -> Panels.text(p, textTools, back).let { (v, say) -> note = say; v }
             Panel.MENU -> Panels.menu(p, listOf(
                 Triple(R.drawable.ic_mic, getString(R.string.voice)) { openVoice() },
                 Triple(R.drawable.ic_phrases, getString(R.string.phrases)) { open(Panel.PHRASES) },
                 Triple(R.drawable.ic_text, getString(R.string.text_tools)) { open(Panel.TEXT) },
                 Triple(R.drawable.ic_float, getString(if (prefs.floating) R.string.dock_keyboard else R.string.floating)) { float(!prefs.floating) },
                 Triple(R.drawable.ic_resize, getString(R.string.size)) { open(Panel.SIZE) },
+                Triple(R.drawable.ic_layouts, getString(R.string.layouts)) { open(Panel.LAYOUTS) },
                 Triple(R.drawable.ic_globe, Layouts.NAMES[neighbour(1)].orEmpty()) { nextLanguage(); open(Panel.LETTERS) },
                 Triple(R.drawable.ic_keyboard, getString(R.string.other_keyboard)) { onHoldLanguage() },
                 Triple(R.drawable.ic_settings, getString(R.string.keyboard_settings)) { openApp() },
             ))
-            Panel.SIZE -> Panels.size(p, prefs, abc(), ::rebuild, back)
+            Panel.SIZE -> Panels.size(p, prefs, ::rebuild, back)
+            Panel.LAYOUTS -> Panels.layouts(p, layouts(), back)
             else -> voice(p)
         }
         if (next != Panel.CONTROL) selecting(false)
         if (body.getChildAt(0) !== view) { body.removeAllViews(); body.addView(view, FrameLayout.LayoutParams(-1, -1)) }
         enterIcons()
         lookSoon()
+    }
+
+    /** Letter orders to choose from, those of the language in use first. */
+    private fun layouts(): List<Panels.Choice> {
+        val now = prefs.lang
+        fun rows(lang: String, id: String, keypad: Boolean) = Layouts.letters(Layouts.Options(lang, numberRow(), prefs.on("eastern"), true, arabic = id, keypad = keypad)).rows.dropLast(1)
+        val arabic = if ("ar" !in prefs.langs) emptyList() else Prefs.ARABIC.map { id ->
+            Panels.Choice(Panels.layoutName(id), rows("ar", id, false), now == "ar" && id == prefs.arabic) { prefs.arabic = id; use("ar") }
+        }
+        val latin = (listOf(now) + prefs.langs).firstOrNull { it != "ar" }?.let { lang ->
+            listOf(false to R.string.layout_qwerty, true to R.string.layout_abc).map { (keypad, name) ->
+                Panels.Choice(name, rows(lang, "ektebli", keypad), now != "ar" && keypad == prefs.keypad) { prefs.keypad = keypad; use(lang) }
+            }
+        }.orEmpty()
+        return if (now == "ar") arabic + latin else latin + arabic
+    }
+
+    /** The letters of [lang], in the order just chosen. */
+    private fun use(lang: String) {
+        prefs.lang = lang
+        typing.reset()
+        typing.load()
+        open(Panel.LETTERS)
     }
 
     private val textTools = listOf<Pair<Int, () -> Unit>>(
@@ -1017,7 +1040,7 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
         mic = MicButton(this, skin).apply { setOnClickListener { tick(it); micTapped() }; holdToTalk(this) }
         column.addView(FrameLayout(this).apply { addView(mic, FrameLayout.LayoutParams(dp(124), -1, Gravity.CENTER)) }, LinearLayout.LayoutParams(-1, 0, 1f))
         val row = p.row()
-        row.addView(p.icon(R.drawable.ic_keyboard, R.string.back_to_keyboard, skin.key) { back() }, p.even(3, 1.3f))
+        row.addView(p.back { back() }, p.even(3, 1.3f))
         langKey = p.button(label(prefs.lang)) { nextLanguage() }.apply { textSize = 17f; contentDescription = getString(R.string.language) }
         row.addView(langKey, p.even(3, 1.1f))
         row.addView(p.button("") { space() }.apply { contentDescription = getString(R.string.space) }, p.even(3, 3.2f))

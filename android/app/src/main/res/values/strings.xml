@@ -107,4 +107,18 @@
     <string name="dock_keyboard">Back to the edge</string>
     <string name="move_keyboard">Drag to move</string>
     <string name="menu">Menu</string>
+    <string name="layouts">Letter layouts</string>
+    <string name="layout_windows">Windows</string>
+    <string name="layout_asus">Classic phone</string>
+    <string name="layout_android">Samsung and Google</string>
+    <string name="layout_iphone">iPhone</string>
+    <string name="layout_wide">Wider keys</string>
+    <string name="layout_phonetic">Sounds like English</string>
+    <string name="layout_azerty">AZERTY</string>
+    <string name="layout_alphabet">Alphabetical</string>
+    <string name="layout_tablet">Big screen</string>
+    <string name="layout_keypad">12 keys</string>
+    <string name="layout_invented">Invented</string>
+    <string name="layout_qwerty">Full keyboard (QWERTY)</string>
+    <string name="layout_abc">12 keys (abc)</string>
 </resources>

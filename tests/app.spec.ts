@@ -21,7 +21,7 @@ test("record a note, edit it, find it, delete it", async ({ page }) => {
   await page.getByRole("searchbox").fill("فكرة");
   await expect(page.locator(".note")).toHaveCount(1);
   await page.locator(".note").click();
-  await page.getByRole("button", { name: "خيارات تانية" }).click();
+  await page.getByRole("button", { name: "خيارات أخرى" }).click();
   await page.getByRole("button", { name: "حذف" }).click();
   await expect(page.locator(".note")).toHaveCount(3);
   await shot(page, "delete-ar");
@@ -49,7 +49,7 @@ test("keyboard set-up follows the phone's state", async ({ page }) => {
   await expect(page.locator(".steps .done")).toHaveCount(1);
   await shot(page, "keyboard-ar");
   await page.getByRole("button", { name: "فعّل" }).click();
-  await page.getByRole("button", { name: "حوّل" }).click();
+  await page.getByRole("button", { name: "انتقل" }).click();
   await expect(page.locator(".steps .done")).toHaveCount(3);
 });
 
@@ -247,7 +247,7 @@ test("backup and names", async ({ page }) => {
   await page.getByLabel("أسماء وكلمات خاصة").fill("منصور\nسنابل");
   await shot(page, "speech-ar");
   await page.goto("/#/settings/backup");
-  await page.getByRole("button", { name: "رجّع نسخة" }).click();
+  await page.getByRole("button", { name: "استعادة نسخة" }).click();
   await expect(page.locator(".toast")).toContainText("2");
   await shot(page, "backup-ar");
   await page.goto("/#/settings/speech");

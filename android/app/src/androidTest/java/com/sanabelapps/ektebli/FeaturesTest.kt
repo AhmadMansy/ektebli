@@ -36,7 +36,16 @@ class FeaturesTest : Fingers() {
         SystemClock.sleep(400)
     }
     private fun copy(t: String) { scenario!!.onActivity { it.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", t)) }; SystemClock.sleep(400) }
-    private fun tool(name: String) { if (seen("Menu") == null) finger("Tools"); finger("Menu"); finger(name) }
+    /** Late suggestions take the place of the bar, so it is opened until the menu is there. */
+    private fun tool(name: String) {
+        wait("the menu") {
+            if (seen("Keyboard settings") != null) return@wait true
+            finger(if (seen("Menu") != null) "Menu" else "Tools")
+            SystemClock.sleep(500)
+            null
+        }
+        finger(name)
+    }
     private fun shot(name: String) { SystemClock.sleep(500); sh("screencap -p /data/local/tmp/$name.png") }
 
     @Test
@@ -383,6 +392,27 @@ class FeaturesTest : Fingers() {
         wait("a capital") { if (text().removePrefix("Hello home ").firstOrNull()?.isUpperCase() == true) true else null }
         open(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         key("q") // no guessing in a password
+    }
+
+    @Test
+    fun layoutsAreChosenOnTheKeyboard() {
+        open()
+        tool("Letter layouts")
+        key("Full keyboard (QWERTY)")
+        shot("layouts")
+        finger("12 keys (abc)")
+        key("a b c")
+        tool("Letter layouts")
+        finger("Windows") // the first Arabic ones are in sight; choosing one changes the language too
+        key("لا")
+        assertEquals("ar" to "windows", Prefs(ctx).run { lang to arabic })
+        shot("layouts-windows")
+        type("سلام")
+        becomes("سلام")
+        tool("Letter layouts")
+        shot("layouts-ar")
+        finger("Ektebli")
+        wait("the usual letters") { if (seen("Letter layouts") == null && seen("لا") == null && seen("ض") != null) true else null }
     }
 
     @Test

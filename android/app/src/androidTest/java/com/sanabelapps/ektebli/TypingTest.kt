@@ -160,7 +160,7 @@ class TypingTest : Fingers() {
         becomes("🍕")
         finger("Close")
         key("Find an emoji")
-        finger("ABC")
+        finger("Back to the letters keyboard")
         key("Space")
         type("a")
         wait("a letter") { if (text().endsWith("a", ignoreCase = true)) true else null }

@@ -61,7 +61,7 @@ class Spoken(private val on: Boolean) {
             Mark("!") to "علامة تعجب,exclamation mark,exclamation point,signo de exclamación,ponto de exclamação,punto esclamativo",
             Mark(":") to "نقطتين فوق بعض",
             DeleteWord to "امسح آخر كلمة,امسحي آخر كلمة,احذف آخر كلمة,delete last word,delete the last word",
-            DeleteThat to "امسح ده,امسح دي,امسح الكلام ده,امسح اللي فات,احذف ده,delete that,scratch that",
+            DeleteThat to "امسح ده,امسح دي,امسح الكلام ده,امسح اللي فات,احذف ده,احذف هذا,امسح هذا,delete that,scratch that",
         ).flatMap { (p, all) -> all.split(',').map { c -> c.split(' ').map(::fold) to p } }
     }
 }

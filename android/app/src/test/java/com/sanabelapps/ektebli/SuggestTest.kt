@@ -124,6 +124,7 @@ class SuggestTest {
         assertEquals("كتبت سطر", hear("كتبت سطر", "").joinToString("") { (it as Spoken.Text).text })
         assertEquals("كتبت سطر واحد", hear("كتبت سطر", " واحد").joinToString("") { (it as Spoken.Text).text })
         assertEquals(listOf(Spoken.DeleteThat), hear("Delete that."))
+        assertEquals(listOf(Spoken.DeleteThat), hear("احذف هذا."))
         assertEquals(listOf(Spoken.Text("a new line")), Spoken(false).hear("a new line", true))
     }
 
