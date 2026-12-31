@@ -18,6 +18,7 @@ Keyboard
 - 12 keys (`kb/Taps.kt`, also for Latin letters: `Prefs.keypad`): one tap a letter, the word list guesses, `Typing.guess` rewrites the word in the field at each tap, delete takes back a tap. Passwords, addresses and the emoji and clipboard searches get the ordinary letters. "split" only works from 600 dp wide (`roomy()`).
 - Hold 1@#: voice.
 - Arabic is suggested, never auto-corrected. So are Franco (3amel → عامل), English in Arabic letters (بروجكت → project) and hamza. Passwords: no suggestions, learning, or clipboard. Private tabs (`Field.forgetful`): nothing typed, copied or picked is remembered; everything that saves must ask it.
+- Arabic shown on the keyboard goes through `aloud()` (`kb/Aloud.kt`): on an English phone, TalkBack is silent on Arabic that is not marked as Arabic.
 - Holding a suggestion hides it for good (`Prefs.hidden`), with an undo in the bar and a list in the settings.
 - `assets/kb/*.txt` are committed; `node scripts/build-dicts.mjs` remakes them. Egyptian words and next-word pairs come from an open corpus; what it lacks goes in `scripts/egyptian.txt`.
 - `adb shell am force-stop` or a reinstall switches the emulator back to Gboard: `adb shell ime set com.sanabelapps.ektebli/.VoiceKeyboard`.

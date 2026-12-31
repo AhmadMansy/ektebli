@@ -72,7 +72,7 @@ class Parts(val ctx: Context, val skin: Skin, private val tick: (View) -> Unit) 
     fun back(run: () -> Unit) = icon(R.drawable.ic_letters, R.string.back_to_keyboard, skin.key, run)
 
     fun button(label: String, color: Int = skin.key, tap: () -> Unit) = TextView(ctx).apply {
-        text = label
+        text = aloud(label)
         textSize = 14f
         gravity = Gravity.CENTER
         setTextColor(skin.ink)
@@ -144,7 +144,7 @@ class Strip(private val p: Parts, hide: () -> Unit, tools: List<Tool>, private v
         items = next
         words.removeAllViews()
         for (i in next) words.addView(TextView(p.ctx).apply {
-            text = if (i.kind == Kind.LITERAL) "“${i.text}”" else if (i.kind == Kind.UNHIDE) p.ctx.getString(R.string.hidden_word, i.text) else if (i.kind == Kind.SUM) "= ${i.text}" else if (i.kind == Kind.RESTORE) "↶ ${i.text.trim().replace('\n', ' ').take(60)}" else i.text.replace('\n', ' ')
+            text = aloud(if (i.kind == Kind.LITERAL) "“${i.text}”" else if (i.kind == Kind.UNHIDE) p.ctx.getString(R.string.hidden_word, i.text) else if (i.kind == Kind.SUM) "= ${i.text}" else if (i.kind == Kind.RESTORE) "↶ ${i.text.trim().replace('\n', ' ').take(60)}" else i.text.replace('\n', ' '))
             textSize = if (i.kind == Kind.WORD || i.kind == Kind.LITERAL || i.kind == Kind.SUM) 17f else 14f
             typeface = if (i.strong) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             setTextColor(if (i.strong) p.skin.pen else p.skin.ink)
@@ -153,8 +153,8 @@ class Strip(private val p: Parts, hide: () -> Unit, tools: List<Tool>, private v
             ellipsize = TextUtils.TruncateAt.END
             setPadding(p.dp(6), 0, p.dp(6), 0)
             background = p.skin.surface(0)
-            if (i.kind == Kind.RESTORE) contentDescription = p.ctx.getString(R.string.undo).let { u -> if (i.text == u) u else "${p.ctx.getString(R.string.bring_back)}: ${i.text.take(100)}" }
-            if (i.kind == Kind.CLIP) contentDescription = "${p.ctx.getString(R.string.paste)}: ${i.text.take(100)}"
+            if (i.kind == Kind.RESTORE) contentDescription = p.ctx.getString(R.string.undo).let { u -> if (i.text == u) u else aloud("${p.ctx.getString(R.string.bring_back)}: ${i.text.take(100)}") }
+            if (i.kind == Kind.CLIP) contentDescription = aloud("${p.ctx.getString(R.string.paste)}: ${i.text.take(100)}")
             setOnClickListener { pick(i) }
             setOnLongClickListener { hold(i); true }
         }, LayoutParams(0, -1, 1f))
@@ -175,7 +175,7 @@ class Strip(private val p: Parts, hide: () -> Unit, tools: List<Tool>, private v
         finder = if (query == null) null else p.row().apply {
             addView(p.icon(R.drawable.ic_close, R.string.close, tap = close), LayoutParams(p.dp(40), -1))
             addView(TextView(p.ctx).apply {
-                text = query.ifEmpty { p.ctx.getString(if (wide) R.string.find_clip else R.string.find_emoji) }
+                text = aloud(query.ifEmpty { p.ctx.getString(if (wide) R.string.find_clip else R.string.find_emoji) })
                 textSize = 15f
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.START
@@ -220,7 +220,7 @@ object Panels {
                 val row = p.row()
                 row.setBackgroundColor(p.skin.key)
                 row.addView(TextView(p.ctx).apply {
-                    text = c.text.take(200).replace('\n', ' ')
+                    text = aloud(c.text.take(200).replace('\n', ' '))
                     textSize = 15f
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
@@ -411,7 +411,7 @@ object Panels {
             for (i in 0 until tabs.childCount) tabs.getChildAt(i).background = p.skin.surface(if (i == at) p.skin.key else 0)
             list.removeAllViews()
             for (t in folders[at].second) list.addView(TextView(p.ctx).apply {
-                text = t
+                text = aloud(t)
                 textSize = 15f
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END

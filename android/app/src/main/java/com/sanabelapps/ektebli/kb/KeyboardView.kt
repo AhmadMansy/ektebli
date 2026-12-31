@@ -459,10 +459,10 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
         override fun getVisibleVirtualViews(ids: MutableList<Int>) { ids += boxes.indices }
         override fun onPopulateNodeForVirtualView(id: Int, node: AccessibilityNodeInfoCompat) {
             val b = boxes.getOrNull(id)
-            node.contentDescription = b?.key?.let { if (it.say != 0) context.getString(it.say) else label(it) }?.ifEmpty { " " } ?: " "
+            node.contentDescription = b?.key?.let { if (it.say != 0) context.getString(it.say) else label(it) }?.ifEmpty { " " }?.let(::aloud) ?: " "
             node.className = "android.widget.Button"
             node.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK)
-            for ((i, h) in holds(b?.key).withIndex()) node.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat(HELD + i, h.first))
+            for ((i, h) in holds(b?.key).withIndex()) node.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat(HELD + i, aloud(h.first)))
             val r = Rect()
             b?.hit?.round(r)
             if (r.isEmpty) r.set(0, 0, 1, 1)

@@ -8,6 +8,8 @@ import android.graphics.Rect
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.text.InputType
+import android.text.Spanned
+import android.text.style.LocaleSpan
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -22,10 +24,12 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.Locale
 
 @RunWith(AndroidJUnit4::class)
 class TypingTest : Fingers() {
@@ -51,9 +55,22 @@ class TypingTest : Fingers() {
         Prefs(ctx).lang = "ar"
         open()
         val n = key("د")
-        val a = n.actionList.first { it.label == "ذ" }
+        val a = n.actionList.first { it.label?.toString() == "ذ" }
         n.performAction(a.id)
         becomes("ذ")
+    }
+
+    /** On an English phone, a screen reader must know that an Arabic letter is Arabic, or it says only "button". */
+    @Test
+    fun screenReadersHearArabicAsArabic() {
+        assumeTrue(Locale.getDefault().language != "ar")
+        fun arabic(t: CharSequence) = (t as? Spanned)?.getSpans(0, t.length, LocaleSpan::class.java).orEmpty().any { it.locale?.language == "ar" }
+        Prefs(ctx).lang = "ar"
+        open()
+        val n = key("د")
+        assertTrue(arabic(n.contentDescription))
+        assertTrue(arabic(n.actionList.first { it.label?.toString() == "ذ" }.label))
+        assertFalse(arabic(key("Delete").contentDescription))
     }
 
     @Test

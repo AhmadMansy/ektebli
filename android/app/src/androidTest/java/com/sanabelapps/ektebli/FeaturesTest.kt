@@ -40,7 +40,9 @@ class FeaturesTest : Fingers() {
     private fun tool(name: String) {
         wait("the menu") {
             if (seen("Keyboard settings") != null) return@wait true
-            finger(if (seen("Menu") != null) "Menu" else "Tools")
+            val next = if (seen("Menu") != null) "Menu" else "Tools"
+            SystemClock.sleep(300) // a text copied by the test before may be about to cover it
+            if ((seen("Menu") != null) == (next == "Menu")) finger(next)
             SystemClock.sleep(500)
             null
         }
