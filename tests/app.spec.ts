@@ -136,8 +136,10 @@ test("settings: languages, theme, about", async ({ page }) => {
     "href",
     "https://sanabelapps.com/",
   );
-  await expect(page.getByRole("link", { name: /مفتوح المصدر/ })).toContainText("GPL-3.0");
+  await expect(page.getByRole("link", { name: /مفتوح المصدر/ })).toContainText("Apache 2.0");
   await shot(page, "about-ar");
+  await page.getByRole("link", { name: "نصوص الرخص" }).click();
+  await expect(page.locator(".legal")).toContainText("Silero Team");
 });
 
 test("back climbs from any screen, and never returns to a finished recording", async ({ page }) => {
@@ -225,6 +227,18 @@ test("arrange the bar, ready messages, own colours", async ({ page }) => {
   await page.goto("/#/keyboard/look");
   await page.getByRole("button", { name: "My colours" }).click();
   await expect(page.locator("input[type=color]")).toHaveCount(2);
+  await page.getByRole("button", { name: "Forest" }).click();
+  await expect(page.getByRole("button", { name: "Forest" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.locator("input[type=color]").first()).toHaveValue("#0b3d2e");
+  await page.getByRole("button", { name: "Colourful" }).click();
+  await expect(page.locator("input[type=color]")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Forest" })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
   await shot(page, "keyboard-look-en");
 });
 
@@ -259,6 +273,7 @@ test("nothing is wider than a small phone", async ({ page }) => {
       "#/keyboard/phrases",
       "#/settings",
       "#/settings/about",
+      "#/settings/licences",
       "#/transcribe",
       "#/note/2",
     ]) {

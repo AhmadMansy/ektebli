@@ -139,11 +139,11 @@ class EktebliPlugin : Plugin() {
 
     @ActivityCallback
     private fun backupTo(call: PluginCall?, r: ActivityResult) = chosen(call, r) { u ->
-        try { Backup.write(context, context.contentResolver.openOutputStream(u, "wt")!!) } catch (e: Exception) {
+        val missing = try { Backup.write(context, context.contentResolver.openOutputStream(u, "wt")!!) } catch (e: Exception) {
             runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, u) } // half a backup is worse than none
             throw e
         }
-        JSObject()
+        JSObject().put("missing", missing)
     }
 
     @ActivityCallback

@@ -84,6 +84,7 @@
     <string name="key_height">Height</string>
     <string name="letter_size">Letters</string>
     <string name="key_gap">Gap</string>
+    <string name="theme_blend">Colourful</string>
     <string name="theme_own">My colours</string>
     <string name="theme_photo">My picture</string>
     <string name="phrases">Ready messages</string>

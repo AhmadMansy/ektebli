@@ -52,7 +52,10 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
         var lastX = x
         var done = false // already acted; the release means nothing
         var sliding = false
-        var steering = false // the held space bar moves the cursor
+        var steering = false // the space bar moves the cursor
+        val start = now
+        /** The slide was no flick after all: the cursor goes where the finger is, then follows it. */
+        val steer = Runnable { if (sliding && !done && !steering) { steering = true; steer(this) } }
         var holding = false // choosing in the pop-up
         var repeats = 0
         var words = 0 // marked by sliding from the delete key
@@ -79,8 +82,9 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
     /** The language that holding the space bar brings, short and in full; empty: there is only one. */
     var next = ""
     var nextName = ""
-    /** A swipe over the space bar also changes the language, instead of moving the cursor. */
+    /** Any swipe over the space bar changes the language, not only a flick; the cursor moves after holding it. */
     var swipeLanguage = false
+    private var now = 0L // when the finger did what we are handling
     var preview = true
     /** Size of the letters and of the gaps, 1 being the usual. */
     var letterSize = 1f
@@ -166,6 +170,7 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
     @SuppressLint("ClickableViewAccessibility") // screen readers go through Reader
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val i = e.actionIndex
+        now = e.eventTime
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 // fast typing: the next finger lands before the last one lifts
@@ -217,12 +222,13 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
         when {
             t.holding -> pop.point(x + left(), y + top())
             k.act == Act.SPACE -> {
-                val step = 11 * density
-                if (!t.sliding && abs(x - t.x) > 18 * density) { t.sliding = true; t.lastX = x; removeCallbacks(t.hold); pop.hide(); if (!swipeLanguage) t.steering = true }
-                if (t.sliding && t.steering) {
-                    val n = ((x - t.lastX) / step).toInt()
-                    if (n != 0) { t.lastX += n * step; on.onSlide(n) }
+                t.at = x
+                if (!t.sliding && abs(x - t.x) > 18 * density) {
+                    t.sliding = true; t.lastX = x; removeCallbacks(t.hold); pop.hide()
+                    // it may be a flick, to change the language: the cursor waits until that is known
+                    if (!swipeLanguage && !t.steering) { if (next.isEmpty() || now - t.start > FLICK / 2) t.steering = true else postDelayed(t.steer, FLICK - (now - t.start)) }
                 }
+                if (t.sliding && t.steering) steer(t)
             }
             k.act == Act.DELETE -> {
                 t.at = x
@@ -249,6 +255,12 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
         }
     }
 
+    private fun steer(t: Touch) {
+        val step = 11 * density
+        val n = ((t.at - t.lastX) / step).toInt()
+        if (n != 0) { t.lastX += n * step; on.onSlide(n) }
+    }
+
     private fun held(t: Touch) {
         val k = t.box.key
         if (k.act == Act.SPACE) { // now lift: another language; or slide: the cursor
@@ -272,7 +284,10 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
         when {
             t.holding -> pop.chosen()?.let(on::onText)
             t.gliding -> on.onGlide(t.xs.toFloatArray(), t.ys.toFloatArray(), map)
-            t.sliding && k.act == Act.SPACE && !t.steering -> { val right = t.lastX > t.x; t.done = true; on.onSwipeLanguage(right) }
+            t.sliding && k.act == Act.SPACE && !t.steering -> {
+                t.done = true
+                if (swipeLanguage || now - t.start <= FLICK && abs(t.at - t.x) >= FAR * density) on.onSwipeLanguage(t.at > t.x) else steer(t)
+            }
             t.steering && t.sliding -> {}
             t.steering && next.isNotEmpty() -> { t.done = true; on.onSwipeLanguage(true) }
             t.sliding && k.act == Act.DELETE -> if (!t.blind) on.onErased(t.words > 0)
@@ -287,7 +302,7 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
 
     private fun run(k: Key) = if (k.act != null) on.onAct(k.act, 0) else if (k.letters.isNotEmpty()) on.onLetters(k.letters, shift != Shift.OFF) else on.onText(cased(k.text))
 
-    private fun end(t: Touch) { removeCallbacks(t.hold); removeCallbacks(t.again) }
+    private fun end(t: Touch) { removeCallbacks(t.hold); removeCallbacks(t.steer); removeCallbacks(t.again) }
 
     private fun release() {
         touches.values.forEach(::end)
@@ -418,6 +433,9 @@ class KeyboardView(ctx: Context, private val skin: Skin, private val pop: PopVie
         /** Sliding from the delete key, in dp: to the first word, and from word to word. */
         const val START = 16f
         const val STEP = 26f
+        /** A flick over the space bar: over within these ms, and at least so many dp long. */
+        const val FLICK = 300L
+        const val FAR = 60f
         /** The first of the screen reader actions for held letters. */
         const val HELD = 0x7E000000
     }

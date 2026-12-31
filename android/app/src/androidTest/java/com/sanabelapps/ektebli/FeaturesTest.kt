@@ -1,28 +1,33 @@
 package com.sanabelapps.ektebli
 
-import android.text.InputType
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.pdf.PdfRenderer
 import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.text.InputType
 import android.view.textservice.SentenceSuggestionsInfo
 import android.view.textservice.SpellCheckerSession
 import android.view.textservice.SuggestionsInfo
 import android.view.textservice.TextInfo
 import android.view.textservice.TextServicesManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Test
-import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class FeaturesTest : Fingers() {
@@ -180,6 +185,8 @@ class FeaturesTest : Fingers() {
         Prefs.photo(ctx).apply { parentFile!!.mkdirs() }.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
         Prefs(ctx).apply { theme = "photo"; photo = 1; letters = 100; gap = 3 }
         open(); shot("photo")
+        Prefs(ctx).theme = "blend"
+        open(); shot("blend")
         type("a")
         becomes("A")
         tool("Size and look"); shot("size")
@@ -252,6 +259,77 @@ class FeaturesTest : Fingers() {
         assertTrue(runCatching { Backup.read(ctx, "not a zip".byteInputStream()) }.isFailure)
         notes.delete(id)
         File(ctx.filesDir, "fake-mic.raw").delete()
+    }
+
+    private fun zip(vararg parts: Pair<String, ByteArray>) = ByteArrayOutputStream().also { o ->
+        ZipOutputStream(o).use { z -> for ((name, body) in parts) { z.putNextEntry(ZipEntry(name)); z.write(body); z.closeEntry() } }
+    }.toByteArray()
+
+    @Test
+    fun backupHoldsTheSoundOfChosenFiles() {
+        val notes = Notes.of(ctx)
+        val file = File(ctx.cacheDir, "chosen.mp3").apply { writeBytes(ByteArray(200_000) { it.toByte() }) }
+        val here = notes.create("file", "chosen", "ar", Notes.State.DONE).let { n -> notes.update(n.id) { it.copy(source = Uri.fromFile(file).toString()) }!! }
+        val lost = notes.create("file", "lost", "ar", Notes.State.DONE).let { n -> notes.update(n.id) { it.copy(source = "file:///nowhere.mp3") }!! }
+        notes.setText(lost.id, "words")
+        try {
+            val out = ByteArrayOutputStream()
+            assertEquals("one lost file is told, and stops nothing", 1, Backup.write(ctx, out))
+            notes.delete(here.id); notes.delete(lost.id)
+            assertTrue(Backup.read(ctx, out.toByteArray().inputStream()) >= 2)
+            assertArrayEquals(file.readBytes(), notes.media(here.id).readBytes())
+            assertNull(notes.get(here.id)!!.source)
+            assertEquals(Uri.fromFile(notes.media(here.id)), notes.sound(here.id))
+            assertEquals("words", notes.text(lost.id))
+        } finally { notes.delete(here.id); notes.delete(lost.id); file.delete() }
+    }
+
+    @Test
+    fun aRestoreThatFailsLeavesTheNote() {
+        val notes = Notes.of(ctx)
+        val n = notes.create("text", "mine", "ar", Notes.State.DONE)
+        val coming = File(ctx.filesDir, "notes-coming")
+        try {
+            notes.setText(n.id, "old words")
+            notes.media(n.id).writeText("old sound")
+            val json = File(ctx.filesDir, "notes/${n.id}.json").readText().replace("\"updated\":${n.updated}", "\"updated\":${n.updated + 5}").replace("mine", "theirs")
+            val newer = zip("ektebli.json" to "{\"ektebli\":1}".toByteArray(), "other/thing" to ByteArray(9), "notes/${n.id}.json" to json.toByteArray(), "notes/${n.id}.txt" to "new words".toByteArray())
+            // no way to prepare the new note: a file is where its folder should be
+            coming.deleteRecursively(); coming.writeText("")
+            assertTrue(runCatching { Backup.read(ctx, newer.inputStream()) }.isFailure)
+            assertEquals("mine", notes.get(n.id)!!.title)
+            assertEquals("old words", notes.text(n.id))
+            assertEquals("old sound", notes.media(n.id).readText())
+            coming.delete()
+            assertEquals(1, Backup.read(ctx, newer.inputStream()))
+            assertEquals("theirs", notes.get(n.id)!!.title)
+            assertEquals("new words", notes.text(n.id))
+            assertFalse("the newer one had no sound", notes.media(n.id).exists())
+
+            // cut off halfway through the exchange, then the app opens again
+            val ready = File(coming, "${n.id}.ready").apply { mkdirs() }
+            File(ready, "json").writeText(json.replace("theirs", "third"))
+            File(ready, "tsv.gone").writeText("")
+            File(coming, "123").mkdirs()
+            notes.finishRestore()
+            assertEquals("third", notes.get(n.id)!!.title)
+            assertEquals("new words", notes.text(n.id))
+            assertEquals(0, coming.list()!!.size)
+        } finally { coming.deleteRecursively(); notes.delete(n.id) }
+    }
+
+    @Test
+    fun aBackupThatUnpacksTooLargeIsRefused() {
+        val o = ByteArrayOutputStream()
+        ZipOutputStream(o).use { z ->
+            z.putNextEntry(ZipEntry("ektebli.json"))
+            val zeros = ByteArray(1024 * 1024)
+            repeat(33) { z.write(zeros) }
+            z.closeEntry()
+        }
+        assertTrue(o.size() < 100_000)
+        assertTrue(runCatching { Backup.read(ctx, o.toByteArray().inputStream()) }.exceptionOrNull()?.message.orEmpty().contains("too large"))
+        assertFalse(File(ctx.cacheDir, "backup").exists())
     }
 
     private fun seconds(id: String): Double = MediaMetadataRetriever().run {

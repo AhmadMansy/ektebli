@@ -64,13 +64,14 @@ class Dictation(context: Context, private val lang: String, private val listener
                     val mute = mic.muted || (0 until n).all { buf[it] == 0f }
                     if (!mute && silent >= MUTED) post { onMuted(false) }
                     silent = if (mute) silent + n else 0
+                    if (!mute) again = mic.real // a recorder that starts later gets its own answer
                     if (silent >= MUTED && silent - n < MUTED) {
                         Log.w("Ektebli", "microphone muted by Android (source ${mic.source})")
-                        if (again) { // another way in may not be blocked
+                        if (again) { // the one that opens it last goes first, and another way in may not be blocked
                             again = false
                             silent = 0
                             mic.close()
-                            mic = openMic(MediaRecorder.AudioSource.MIC)
+                            mic = openMic(if (Build.VERSION.SDK_INT == 29) MediaRecorder.AudioSource.CAMCORDER else MediaRecorder.AudioSource.MIC)
                             continue
                         }
                         post { onMuted(true) }
@@ -129,7 +130,11 @@ class Dictation(context: Context, private val lang: String, private val listener
             .setChannelMask(AudioFormat.CHANNEL_IN_MONO).setEncoding(AudioFormat.ENCODING_PCM_FLOAT).build()
         val rec = try {
             AudioRecord.Builder().setAudioSource(source).setAudioFormat(format)
-                .setBufferSizeInBytes(Engine.SAMPLE_RATE * 4 * 10).build()
+                .setBufferSizeInBytes(Engine.SAMPLE_RATE * 4 * 10)
+                // While the screen is recorded with sound, Android gives us silence: the recorder counts as the app in
+                // front. A private recording goes before it. (Android 10 has no such switch: there CAMCORDER is private.)
+                .apply { if (Build.VERSION.SDK_INT >= 30) setPrivacySensitive(true) }
+                .build()
         } catch (e: UnsupportedOperationException) {
             throw IllegalStateException("Microphone unavailable", e)
         }

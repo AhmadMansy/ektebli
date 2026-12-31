@@ -79,6 +79,25 @@ class TypingTest : Fingers() {
     }
 
     @Test
+    fun aFlickOverSpaceSwitchesAndASlowSwipeMoves() {
+        open()
+        type("abcdefgh")
+        becomes("Abcdefgh")
+        val cursor = { var at = -1; scenario!!.onActivity { at = it.field.selectionStart }; at }
+        swipe("Space", -90 * density, 900)
+        wait("a moved cursor") { cursor().takeIf { it in 1..4 } }
+        key("a")
+        val at = cursor()
+        swipe("Space", -90 * density, 100)
+        key("ض")
+        assertEquals("a flick leaves the cursor", at, cursor())
+        swipe("Space", 90 * density, 100)
+        key("a")
+        assertEquals("Abcdefgh", text())
+        assertEquals(at, cursor())
+    }
+
+    @Test
     fun theNextWordIsOffered() {
         Prefs(ctx).lang = "ar"
         open()

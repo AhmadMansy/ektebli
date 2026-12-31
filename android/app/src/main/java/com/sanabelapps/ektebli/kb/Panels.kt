@@ -318,7 +318,7 @@ object Panels {
         fun set(f: () -> Unit) = { f(); changed() }
         fun step(label: Int, value: String, less: () -> Unit, more: () -> Unit) = listOf(
             p.button("−", tap = set(less)).apply { textSize = 20f; contentDescription = "${s(label)} −" }, p.button("${s(label)} $value", 0) {}, p.button("+", tap = set(more)).apply { textSize = 20f; contentDescription = "${s(label)} +" })
-        val theme = when (prefs.theme) { "own" -> R.string.theme_own; "photo" -> R.string.theme_photo; "classic" -> R.string.theme_classic; "light" -> R.string.theme_light; "dark" -> R.string.theme_dark; "black" -> R.string.theme_black; else -> R.string.theme_auto }
+        val theme = when (prefs.theme) { "own" -> R.string.theme_own; "photo" -> R.string.theme_photo; "blend" -> R.string.theme_blend; "classic" -> R.string.theme_classic; "light" -> R.string.theme_light; "dark" -> R.string.theme_dark; "black" -> R.string.theme_black; else -> R.string.theme_auto }
         val rows = listOf(
             step(R.string.key_height, "${prefs.height}%", { prefs.height -= 5 }, { prefs.height += 5 }),
             step(R.string.letter_size, "${prefs.letters}%", { prefs.letters -= 10 }, { prefs.letters += 10 }) + step(R.string.key_gap, "${prefs.gap}", { prefs.gap -= 1 }, { prefs.gap += 1 }),

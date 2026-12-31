@@ -103,6 +103,15 @@ abstract class Fingers {
         touch(MotionEvent.ACTION_UP, t, x + dx, y)
     }
 
+    /** Along a key, [dx] pixels in about [ms]. */
+    protected fun swipe(name: String, dx: Float, ms: Long) {
+        val (x, y) = middle(key(name))
+        val t = SystemClock.uptimeMillis()
+        touch(MotionEvent.ACTION_DOWN, t, x, y)
+        for (i in 1..5) { SystemClock.sleep(maxOf(0, t + ms * i / 5 - SystemClock.uptimeMillis())); touch(MotionEvent.ACTION_MOVE, t, x + dx * i / 5, y) }
+        touch(MotionEvent.ACTION_UP, t, x + dx, y)
+    }
+
     protected fun type(s: String) { for (c in s) finger(if (c == ' ') "Space" else c.toString()) }
     protected val density get() = ctx.resources.displayMetrics.density
     protected fun words() = File(ctx.filesDir, "keyboard/words.tsv").let { if (it.exists()) it.readText() else "" }

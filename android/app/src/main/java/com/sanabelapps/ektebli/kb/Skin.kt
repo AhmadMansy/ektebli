@@ -3,8 +3,10 @@ package com.sanabelapps.ektebli.kb
 import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
@@ -17,8 +19,8 @@ import com.sanabelapps.ektebli.Prefs
 
 /** The keyboard's colours; it can be dark while the phone is light. */
 class Skin(ctx: Context, theme: String, own: List<Int> = Prefs(ctx).colors) {
-    private val picture = if (theme == "photo") Prefs.photo(ctx).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) } else null
-    private val mine = theme == "own" || theme == "photo"
+    private val picture = if (theme == "photo") Prefs.photo(ctx).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) } else if (theme == "blend") blend() else null
+    private val mine = theme == "own" || theme == "photo" || theme == "blend"
     private val base = if (theme == "own") own[0] else 0xFF3A4152.toInt()
     val dark = theme == "dark" || theme == "black" || mine && ColorUtils.calculateLuminance(base) < 0.35 ||
         theme == "auto" && ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
@@ -43,6 +45,12 @@ class Skin(ctx: Context, theme: String, own: List<Int> = Prefs(ctx).colors) {
     val chosen = if (classic) 0xFFA3A3A3.toInt() else pen
     val onChosen = if (classic) 0xFFFFFFFF.toInt() else onPen
     val pop = if (mine) ColorUtils.setAlphaComponent(ColorUtils.blendARGB(base, -1, if (dark) 0.2f else 0.9f), 255) else if (dark) 0xFF35415F.toInt() else 0xFFFFFFFF.toInt()
+
+    /** Blue, teal, red and yellow, one in each corner. */
+    private fun blend(): Bitmap {
+        val (w, h) = 200 to 150
+        return Bitmap.createBitmap(IntArray(w * h) { i -> val (x, y) = i % w to i / w; Color.rgb(x, y + 60, 200 - x * 2 / 3) }, w, h, Bitmap.Config.ARGB_8888)
+    }
 
     /** The accent, lighter or darker until it can be read on the keys. */
     private fun seen(c: Int): Int {

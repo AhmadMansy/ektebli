@@ -436,6 +436,55 @@ progress::-webkit-progress-value {
   background: var(--pen);
   color: var(--on-pen);
 }
+.legal {
+  font: inherit;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.looks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 10px;
+}
+.look {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  padding: 6px 6px 8px;
+  border: 2px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  color: inherit;
+  font-size: 14px;
+}
+.look[aria-pressed="true"] {
+  border-color: var(--pen);
+}
+.mini {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  width: 100%;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--board);
+}
+.mini i {
+  height: 14px;
+  border-radius: 3px;
+  background: var(--key);
+}
+.mini i:last-child {
+  background: var(--accent);
+}
+.mini.blend {
+  --key: rgb(16 20 31 / 0.55);
+  --accent: #8fa4ff;
+  background:
+    linear-gradient(to right, rgb(0 150 200 / 0.75), rgb(200 150 67 / 0.75)),
+    linear-gradient(#003cc8, #00d2c8);
+}
 
 .sheet {
   width: 100%;

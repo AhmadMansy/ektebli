@@ -108,7 +108,7 @@ export interface KeyboardOptions {
   keep: "hour" | "day" | "always";
   /** Words never to suggest. */
   hidden: string[];
-  theme: "classic" | "auto" | "light" | "dark" | "black" | "own" | "photo";
+  theme: "classic" | "auto" | "light" | "dark" | "black" | "blend" | "own" | "photo";
   /** For the "own" theme: the board and the accent, as #rrggbb. */
   colors: string[];
   /** A picture was chosen for the "photo" theme. */
@@ -158,7 +158,8 @@ export interface EktebliPlugin {
   pause(o: { stop?: boolean }): Promise<void>;
   dropSound(o: { id: string }): Promise<void>;
   /** done: false when no file was chosen. */
-  backup(): Promise<{ done: boolean }>;
+  /** missing: notes whose sound could not be read, so it is not in the backup. */
+  backup(): Promise<{ done: boolean; missing?: number }>;
   restoreBackup(): Promise<{ done: boolean; notes?: number }>;
   pickPhoto(): Promise<{ done: boolean }>;
   spellSettings(): Promise<void>;

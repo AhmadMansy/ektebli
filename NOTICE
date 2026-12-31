@@ -1,0 +1,22 @@
+Ektebli
+Copyright 2026 Ahmed A. Mansy
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+These parts come from others and keep their own licences:
+
+- TinyASR and its speech models, Telegram: Apache License 2.0 (native/vendor/tinyasr/LICENSE)
+- Silero VAD: MIT
+- libtashkeel, Copyright (c) 2023 Musharraf: MIT (native/tashkeel/LICENSE). Its network is rewritten in Rust, its weights converted.
+- Capacitor: MIT
+- IBM Plex Sans Arabic: SIL Open Font License 1.1
+- Material Icons, Google: Apache License 2.0
+
+The keyboard's data in android/app/src/main/assets/kb is not under the Apache License. It was made from these, changed by
+scripts/build-dicts.mjs:
+
+- Word lists: FrequencyWords by Hermit Dave, CC BY-SA 4.0. The lists made from them are under CC BY-SA 4.0 too.
+- Egyptian words, and which word follows which: Egyptian Arabic-English Parallel Corpus by Mohamed Abdalkader, CC BY 4.0
+- Which word follows which: Tatoeba (https://tatoeba.org), CC BY 2.0 FR
+- Words never suggested: LDNOOBW, CC BY 4.0
+- Emoji names: Unicode CLDR, Unicode License

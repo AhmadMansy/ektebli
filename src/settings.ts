@@ -14,6 +14,7 @@ export async function settings(part?: string): Promise<(HTMLElement | false)[]> 
   if (part === "speech") return speech();
   if (part === "backup") return backup();
   if (part === "about") return about();
+  if (part === "licences") return licences();
   const s = status();
   return [
     topBar(t("settings")),
@@ -130,11 +131,15 @@ async function speech() {
 }
 
 function backup() {
-  const file = async (f: () => Promise<{ done: boolean; notes?: number }>, done: Key) => {
+  const file = async (
+    f: () => Promise<{ done: boolean; notes?: number; missing?: number }>,
+    done: Key,
+  ) => {
     try {
       const r = await f();
       if (!r.done) return;
-      toast(`${t(done)}${r.notes === undefined ? "" : ` (${r.notes})`}`);
+      if (r.missing) toast(`${t("backupMissing")} (${r.missing})`);
+      else toast(`${t(done)}${r.notes === undefined ? "" : ` (${r.notes})`}`);
       if (r.notes !== undefined) replace(here());
     } catch {
       toast(t("failed"));
@@ -163,6 +168,15 @@ function backup() {
   ];
 }
 
+/** The texts that the libraries' licences ask us to carry: scripts/licences.mjs. */
+async function licences() {
+  const text = await (await fetch("licences.txt")).text();
+  return [
+    topBar(t("licences")),
+    h("div", { class: "page" }, h("pre", { class: "legal", dir: "ltr", lang: "en" }, text)),
+  ];
+}
+
 function about() {
   return [
     topBar(t("aboutRow")),
@@ -178,7 +192,7 @@ function about() {
       group(
         "",
         row("site", t("madeBy"), SITE, "sanabelapps.com"),
-        row("source", t("openSource"), page(), "GPL-3.0"),
+        row("source", t("openSource"), page(), "Apache 2.0"),
         row("lock", t("privacy"), PRIVACY),
         row("mail", t("contact"), "mailto:support@sanabelapps.com?subject=Ektebli"),
       ),
@@ -196,12 +210,14 @@ function about() {
           ["Tatoeba", "CC BY 2.0 FR"],
           ["LDNOOBW", "CC BY 4.0"],
           ["Unicode CLDR", "Unicode License"],
+          ["Capacitor", "MIT"],
           ["IBM Plex Sans Arabic", "OFL"],
           ["Material Icons", "Apache 2.0"],
         ].map(([name, licence]) =>
           h("li", {}, h("span", {}, name as string), h("small", {}, licence as string)),
         ),
       ),
+      group("", row("info", t("licences"), "#/settings/licences")),
       h("p", { class: "meta" }, `${t("version")} ${status().version}`),
     ),
   ];

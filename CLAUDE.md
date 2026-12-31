@@ -13,7 +13,7 @@ Keyboard
 - Typed text is committed directly and the word at the cursor is read back; only voice uses composing text.
 - The layout copies the ASUS ZenUI keyboard (Ahmed's old one, from screenshots): key order, held keys, symbols, numpad, control cross, bar order, "classic" theme. Ask before moving keys.
 - Slide left from delete: words get selected, back restores, lifting deletes. So a tap on delete acts on release.
-- Swipe over space: cursor (Ahmed needs it), or language if the "cursor" switch is off. Hold space, then lift: next language. Arabic letter orders (`Layouts.ARABIC_ROWS`, chosen in the app with pictures drawn from the same data): ektebli (default: Windows with only د moved), windows, asus (ZenUI 2018 on phones; shown as "Classic phone"), android (Google's and Samsung's, which are the same), iphone (iOS "Arabic - Standard"), wide, phonetic (the Mac's published order plus the letters it hides), azerty (Windows' Arabic 102 AZERTY), alphabet (from the right), tablet (ZenUI on tablets; shown as "Big screen", never as ASUS), keypad (12 keys), invented.
+- Swipe over space: cursor (Ahmed needs it); a flick (`FLICK` ms, `FAR` dp, `KeyboardView`) changes the language, and any swipe does if the "cursor" switch is off. Hold space, then lift: next language. Arabic letter orders (`Layouts.ARABIC_ROWS`, chosen in the app with pictures drawn from the same data): ektebli (default: Windows with only د moved), windows, asus (ZenUI 2018 on phones; shown as "Classic phone"), android (Google's and Samsung's, which are the same), iphone (iOS "Arabic - Standard"), wide, phonetic (the Mac's published order plus the letters it hides), azerty (Windows' Arabic 102 AZERTY), alphabet (from the right), tablet (ZenUI on tablets; shown as "Big screen", never as ASUS), keypad (12 keys), invented.
 - 12 keys (`kb/Taps.kt`, also for Latin letters: `Prefs.keypad`): one tap a letter, the word list guesses, `Typing.guess` rewrites the word in the field at each tap, delete takes back a tap. Passwords, addresses and the emoji and clipboard searches get the ordinary letters. "split" only works from 600 dp wide (`roomy()`).
 - Hold 1@#: voice.
 - Arabic is suggested, never auto-corrected. So are Franco (3amel → عامل), English in Arabic letters (بروجكت → project) and hamza. Passwords: no suggestions, learning, or clipboard. Private tabs (`Field.forgetful`): nothing typed, copied or picked is remembered; everything that saves must ask it.
@@ -23,11 +23,13 @@ Keyboard
 
 - Bar, themes, ready messages, names for speech, floating place: all in `Prefs`. New switches go in `Prefs.SWITCHES`; anything that changes the look goes in `looks()`.
 - A backup restored by the app reaches the keyboard's process through `keyboard/pins-in.json` and `words-in.tsv`: the keyboard holds those lists in memory and would overwrite them.
-- Recordings are ADTS AAC, appended to when a note goes on. Exact zeros from the microphone mean Android muted us for another app (`Dictation`).
+- Recordings are ADTS AAC, appended to when a note goes on. Exact zeros from the microphone mean Android muted us for another app (`Dictation`). `setPrivacySensitive(true)` is what lets us hear while the screen is recorded; `adb shell dumpsys audio` shows who is `silenced`.
+- A backup carries the sound of chosen files too (`source` is only an address on this phone). A restored note is prepared in `notes-coming/` and then moved over ours; `Notes.finishRestore` completes one that was cut off.
 - Deleting a note only marks it; `Notes.purge` deletes it a minute later.
 
 Rules
-- The version number stays as it is until Ahmed says to raise it.
+- The version number stays as it is until Ahmed says to raise it. `versionCode` only goes up (0.1.0 came after 0.9.0).
+- Apache 2.0: no GPL code. After adding a library: `NOTICE` and `node scripts/licences.mjs`.
 - No INTERNET permission, ever; `scripts/check-apk.mjs` enforces it. No telemetry.
 - One language per recognition (a TinyASR limit). Files detect it; live speech uses the chosen one.
 - Every string in Arabic (Egyptian) and English: `src/i18n.ts`, `res/values`, `res/values-ar`.

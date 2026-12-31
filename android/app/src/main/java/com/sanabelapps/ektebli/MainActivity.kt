@@ -1,7 +1,9 @@
 package com.sanabelapps.ektebli
 
+import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatDelegate
@@ -13,9 +15,14 @@ import kotlin.concurrent.thread
 class MainActivity : BridgeActivity() {
     private var created = false
 
+    /** The theme goes first: the colours of this window are settled in here. */
+    override fun attachBaseContext(base: Context) {
+        night(base)
+        super.attachBaseContext(base)
+    }
+
     override fun onCreate(state: Bundle?) {
         registerPlugin(EktebliPlugin::class.java)
-        night()
         super.onCreate(state) // Capacitor calls onNewIntent in here with the launch intent, also when restoring
         created = true
         paint()
@@ -24,13 +31,16 @@ class MainActivity : BridgeActivity() {
     }
 
     /** The chosen theme for what Android draws around the page: the strips behind the system's bars. */
-    fun night() = AppCompatDelegate.setDefaultNightMode(when (Prefs(this).look) {
+    fun night(ctx: Context = this) = AppCompatDelegate.setDefaultNightMode(when (Prefs(ctx).look) {
         "light" -> AppCompatDelegate.MODE_NIGHT_NO
         "dark" -> AppCompatDelegate.MODE_NIGHT_YES
         else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
     })
-    /** Under the page until it is drawn. */
-    private fun paint() = bridge.webView.setBackgroundColor(getColor(R.color.page))
+    /** Under the page until it is drawn, and behind the system's bars: the window keeps the colour it was opened with. */
+    private fun paint() {
+        bridge.webView.setBackgroundColor(getColor(R.color.page))
+        window.setBackgroundDrawable(ColorDrawable(getColor(R.color.page)))
+    }
 
     override fun onConfigurationChanged(config: Configuration) {
         super.onConfigurationChanged(config)

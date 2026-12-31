@@ -4,9 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.AtomicFile
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.util.Locale
 
 /**
@@ -16,6 +18,9 @@ import java.util.Locale
  * audiobook is larger than a SQLite cursor window, and appending keeps what is written if the app is killed.
  */
 class Notes private constructor(private val app: Context, private val dir: File) {
+    /** Restored notes on their way in; on the same storage as [dir], so that they can be moved. */
+    private val coming = File(dir.parentFile, "notes-coming")
+
     enum class State { QUEUED, WORKING, DONE, STOPPED, ERROR }
 
     data class Note(
@@ -50,12 +55,12 @@ class Notes private constructor(private val app: Context, private val dir: File)
     }
 
     @Synchronized
-    fun put(n: Note) {
-        val j = JSONObject().put("kind", n.kind).put("title", n.title).put("lang", n.lang).put("state", n.state.name)
+    fun put(n: Note) = write(f(n.id, "json"), json(n))
+
+    private fun json(n: Note): String =
+        JSONObject().put("kind", n.kind).put("title", n.title).put("lang", n.lang).put("state", n.state.name)
             .put("created", n.created).put("updated", n.updated).put("seconds", n.seconds).putOpt("error", n.error)
-            .put("pinned", n.pinned).put("tags", JSONArray(n.tags)).put("deleted", n.deleted).putOpt("source", n.source)
-        write(f(n.id, "json"), j.toString())
-    }
+            .put("pinned", n.pinned).put("tags", JSONArray(n.tags)).put("deleted", n.deleted).putOpt("source", n.source).toString()
 
     @Synchronized
     fun get(id: String): Note? {
@@ -117,9 +122,11 @@ class Notes private constructor(private val app: Context, private val dir: File)
 
     @Synchronized
     fun delete(id: String) {
-        get(id)?.source?.let { s -> runCatching { app.contentResolver.releasePersistableUriPermission(Uri.parse(s), Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
+        get(id)?.source?.let(::release)
         for (e in PARTS) AtomicFile(f(id, e)).delete()
     }
+
+    private fun release(source: String) { runCatching { app.contentResolver.releasePersistableUriPermission(Uri.parse(source), Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
 
     /** Really deletes what was thrown away long enough ago that no "undo" is on the screen. */
     private fun purge() = dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty()
@@ -141,10 +148,10 @@ class Notes private constructor(private val app: Context, private val dir: File)
 
     fun pieces(id: String): List<String> = f(id, "tsv").let { if (it.exists()) it.readLines() else emptyList() }
 
-    /** Every file worth a backup. */
-    fun files(): List<File> = list().filter { it.state != State.QUEUED && it.state != State.WORKING }.flatMap { n -> PARTS.map { f(n.id, it) } }.filter { it.exists() }
+    /** The files of a note. */
+    fun files(id: String): List<File> = PARTS.map { f(id, it) }.filter { it.exists() }
 
-    /** Takes in the notes of a backup from [from]. */
+    /** Takes in the notes of a backup from [from], whose files it moves. A note of ours stays whole until the other is ready to take its place. */
     @Synchronized
     fun take(from: File): Int {
         var n = 0
@@ -152,13 +159,52 @@ class Notes private constructor(private val app: Context, private val dir: File)
             val id = j.nameWithoutExtension
             val theirs = runCatching { read(id, j) }.getOrNull() ?: continue
             val mine = get(id)
-            if (mine != null && mine.deleted == 0L && mine.updated >= theirs.updated) continue
-            if (mine != null) delete(id)
-            for (e in PARTS) if (e != "json") File(from, "$id.$e").let { if (it.exists()) it.copyTo(f(id, e), true) }
-            put(theirs.copy(deleted = 0, source = null, state = if (theirs.state == State.QUEUED || theirs.state == State.WORKING) State.STOPPED else theirs.state)) // the file it came from is on the other phone
+            if (mine != null && mine.deleted == 0L && (mine.updated >= theirs.updated || mine.state == State.QUEUED || mine.state == State.WORKING)) continue
+            // the file it came from is on the other phone, unless this is the same one and we may still read it
+            val source = theirs.source?.takeIf { s ->
+                !File(from, "$id.media").exists() && app.contentResolver.persistedUriPermissions.any { it.isReadPermission && it.uri.toString() == s }
+            }
+            val state = if (theirs.state == State.QUEUED || theirs.state == State.WORKING) State.STOPPED else theirs.state
+            val made = File(coming, id).apply { deleteRecursively(); if (!mkdirs()) throw IOException("no room for a note") }
+            val ready = File(coming, "$id$READY")
+            try {
+                File(made, "json").writeText(json(theirs.copy(deleted = 0, source = source, state = state)))
+                for (e in PARTS) if (e != "json") {
+                    val part = File(from, "$id.$e")
+                    if (!part.exists()) File(made, e + GONE).apply { if (!createNewFile()) throw IOException("cannot write $name") }
+                    else if (!part.renameTo(File(made, e))) part.copyTo(File(made, e), true)
+                }
+                if (!made.renameTo(ready)) throw IOException("cannot restore note $id")
+            } catch (e: Exception) {
+                made.deleteRecursively()
+                throw e
+            }
+            settle(ready)
+            mine?.source?.takeIf { it != source }?.let(::release)
             n++
         }
         return n
+    }
+
+    /** Puts a complete restored note in the place of ours. Doing it again after being cut off gives the same result. */
+    private fun settle(ready: File) {
+        val id = ready.name.removeSuffix(READY)
+        for (e in PARTS) {
+            if (File(ready, e + GONE).exists()) AtomicFile(f(id, e)).delete()
+            val part = File(ready, e)
+            if (!part.exists()) continue
+            AtomicFile(f(id, e)).delete() // with what an unfinished write left beside it
+            if (!part.renameTo(f(id, e))) throw IOException("cannot restore note $id")
+        }
+        ready.deleteRecursively()
+    }
+
+    /** A restore that was cut off: notes that were complete go in, the rest is dropped. Call once, before anything else. */
+    @Synchronized
+    internal fun finishRestore() {
+        for (d in coming.listFiles().orEmpty()) {
+            if (d.name.endsWith(READY)) runCatching { settle(d) }.onFailure { Log.e("Ektebli", "restore", it) } else d.deleteRecursively()
+        }
     }
 
     /** Work that was cut off when the app was killed. Call once, before any job starts. */
@@ -178,10 +224,12 @@ class Notes private constructor(private val app: Context, private val dir: File)
     }
 
     companion object {
+        private const val READY = ".ready"
+        private const val GONE = ".gone"
         private val PARTS = listOf("json", "txt", "tsv", "aac", "media")
         @Volatile private var one: Notes? = null
         fun of(ctx: Context): Notes = one ?: synchronized(this) {
-            one ?: Notes(ctx.applicationContext, File(ctx.applicationContext.filesDir, "notes").apply { mkdirs() }).also { it.markInterrupted(); one = it }
+            one ?: Notes(ctx.applicationContext, File(ctx.applicationContext.filesDir, "notes").apply { mkdirs() }).also { it.finishRestore(); it.markInterrupted(); one = it }
         }
 
         /** Search form: no diacritics or tatweel, one alef, one ya, ha for ta marbuta. */

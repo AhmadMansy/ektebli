@@ -1012,7 +1012,8 @@ class VoiceKeyboard : InputMethodService(), KeyboardView.Listener, Desk {
             gravity = Gravity.CENTER
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        column.addView(status, LinearLayout.LayoutParams(-1, dp(30)))
+        status!!.minHeight = dp(30)
+        column.addView(status, LinearLayout.LayoutParams(-1, -2)) // two lines when it says that the microphone is taken
         mic = MicButton(this, skin).apply { setOnClickListener { tick(it); micTapped() }; holdToTalk(this) }
         column.addView(FrameLayout(this).apply { addView(mic, FrameLayout.LayoutParams(dp(124), -1, Gravity.CENTER)) }, LinearLayout.LayoutParams(-1, 0, 1f))
         val row = p.row()

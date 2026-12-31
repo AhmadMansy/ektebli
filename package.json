@@ -1,9 +1,9 @@
 {
   "name": "ektebli",
   "private": true,
-  "version": "0.9.0",
+  "version": "0.1.0",
   "type": "module",
-  "license": "GPL-3.0-or-later",
+  "license": "Apache-2.0",
   "description": "اكتبلي — offline voice notes, audio transcription and voice keyboard (tinyasr)",
   "scripts": {
     "dev": "vite --host",

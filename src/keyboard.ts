@@ -10,9 +10,20 @@ const themes = {
   light: "themeLight",
   dark: "themeDark",
   black: "themeBlack",
+  blend: "themeBlend",
   own: "themeOwn",
   photo: "themePhoto",
 } as const;
+/** Ready colours for the "own" theme: the board, the keys (as Skin.kt makes them, for the picture) and the accent. */
+const ready = [
+  ["themeForest", "#0b3d2e", "#2d584b", "#ffc857"],
+  ["themeNight", "#14213d", "#353f58", "#fca311"],
+  ["themePurple", "#2e1a47", "#4b3a61", "#f7a8d8"],
+  ["themeCoffee", "#3b2a20", "#56483f", "#f0c08a"],
+  ["themeRose", "#f8d7e0", "#fdf4f6", "#b3245a"],
+  ["themeSand", "#f0e2c8", "#fbf7f0", "#8a4b14"],
+  ["themeMint", "#cfeee3", "#f2fbf8", "#0b6b57"],
+] as const;
 const keep = { hour: "kbHour", day: "kbDay", always: "kbAlways" } as const;
 
 const tryBox = () =>
@@ -346,6 +357,17 @@ function layoutPicker(o: KeyboardOptions) {
   return [picture, list];
 }
 
+/** A small keyboard in the colours of a ready theme; without colours, the colourful one. */
+function swatch(name: Key, on: boolean, onclick: () => void, colours?: readonly string[]) {
+  const picture = h("span", { class: "mini" }, ...Array.from({ length: 8 }, () => h("i", {})));
+  if (colours)
+    ["--board", "--key", "--accent"].forEach((v, i) => {
+      picture.style.setProperty(v, colours[i] as string);
+    });
+  else picture.classList.add("blend");
+  return h("button", { class: "look", aria: { pressed: String(on) }, onclick }, picture, t(name));
+}
+
 function themePicker(
   o: KeyboardOptions,
   names: Record<KeyboardOptions["theme"], Key>,
@@ -367,6 +389,7 @@ function themePicker(
     box.onchange = () => {
       o.colors[i] = box.value;
       void native.setKeyboardOptions({ colors: o.colors });
+      redraw();
     };
     return h("label", {}, h("span", {}, t(name)), box);
   };
@@ -374,10 +397,29 @@ function themePicker(
     "div",
     { class: "stack" },
     chips(
-      Object.keys(names),
+      Object.keys(names).filter((v) => v !== "blend"),
       () => o.theme,
       (v) => set(v as typeof o.theme),
       (v) => t(names[v as typeof o.theme]),
+    ),
+    h("h3", {}, t("themeReady")),
+    h(
+      "div",
+      { class: "looks" },
+      swatch("themeBlend", o.theme === "blend", () => set("blend")),
+      ...ready.map(([name, board, key, accent]) =>
+        swatch(
+          name,
+          o.theme === "own" && o.colors[0] === board && o.colors[1] === accent,
+          () => {
+            o.colors = [board, accent];
+            o.theme = "own";
+            void native.setKeyboardOptions({ colors: o.colors, theme: "own" });
+            redraw();
+          },
+          [board, key, accent],
+        ),
+      ),
     ),
     o.theme === "own" && h("div", { class: "card" }, colour(0, "kbBoard"), colour(1, "kbAccent")),
     o.theme === "photo" &&
