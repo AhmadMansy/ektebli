@@ -1,0 +1,17 @@
+{
+  "privacy": "https://sanabelapps.com/apps/ektebli/privacy/",
+  "ads": "No, the app has no ads.",
+  "access": "All features are available without special access. There is no sign-in.",
+  "government": "No.",
+  "financial": "None of the listed features.",
+  "health": "None of the listed features.",
+  "news": "No.",
+  "adId": "No, the app does not use an advertising ID.",
+  "audience": "13-15, 16-17, and 18 and over. Nothing younger.",
+  "safety": "No data collected, no data shared. The app has no internet permission; voice, typed words and copied texts stay on the phone.",
+  "rating": "Category: all other app types (utility).\nViolence, fear, sex, bad language, drugs, gambling: No.\nUsers can talk or share content with each other: No (share opens the phone's own menu).\nShares location: No. Digital purchases: No.",
+  "category": "Tools",
+  "countries": "All countries.",
+  "keyBackup": "Desktop\\key stores\\ektebli-key (both files), somewhere off this computer.",
+  "send": "Foreground services need a declaration, each with a short video link.\nMicrophone: recording a voice note the user started goes on when they leave the app, with a notification. Video: start a note, go to the home screen, show the notification, come back, stop.\nMedia processing and data sync: turning an audio or video file the user chose into text, on the phone, with progress in a notification. Video: choose a file, go to the home screen, show the progress, come back to the text."
+}

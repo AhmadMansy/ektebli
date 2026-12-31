@@ -110,6 +110,7 @@ abstract class Fingers {
         touch(MotionEvent.ACTION_DOWN, t, x, y)
         for (i in 1..5) { SystemClock.sleep(maxOf(0, t + ms * i / 5 - SystemClock.uptimeMillis())); touch(MotionEvent.ACTION_MOVE, t, x + dx * i / 5, y) }
         touch(MotionEvent.ACTION_UP, t, x + dx, y)
+        android.util.Log.i("Fingers", "swipe asked $ms took ${SystemClock.uptimeMillis() - t}")
     }
 
     protected fun type(s: String) { for (c in s) finger(if (c == ' ') "Space" else c.toString()) }

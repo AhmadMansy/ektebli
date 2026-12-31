@@ -1,0 +1,31 @@
+{
+  "name": "Ektebli",
+  "branch": "main",
+  "tagFormat": "v{version}",
+  "versionFiles": [
+    { "file": "package.json", "kind": "json", "version": "version" },
+    { "file": "android/app/build.gradle", "kind": "gradle" }
+  ],
+  "afterBump": [],
+  "tests": [
+    { "label": "Tests", "command": "pnpm test" },
+    { "label": "UI", "command": "pnpm build && pnpm smoke" },
+    { "label": "Engine", "command": "cargo test --release --lib", "cwd": "native" },
+    { "label": "Keyboard units", "command": ".\\gradlew.bat testDebugUnitTest", "cwd": "android" }
+  ],
+  "notes": { "file": "RELEASE_NOTES.md", "languages": ["ar", "en-US"], "filedByBuild": false },
+  "play": {
+    "packageName": "com.sanabelapps.ektebli",
+    "build": [
+      { "label": "Engine", "command": "pnpm native" },
+      { "label": "Web build and sync", "command": "pnpm cap:sync" },
+      {
+        "label": "Android bundle",
+        "command": ".\\gradlew.bat bundleRelease -Pplay",
+        "cwd": "android"
+      }
+    ],
+    "aab": "android/app/build/outputs/bundle/release/app-release.aab",
+    "graphics": "store/graphics"
+  }
+}
