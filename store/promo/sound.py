@@ -1,4 +1,4 @@
-"""Every sound of the film, made here from sine waves and noise: python sound.py events.json voice.wav out.wav"""
+"""Every sound of the film, made here from sine waves and noise: python sound.py events.json voice.wav out.wav [narration.wav]"""
 import json, sys, wave
 import numpy as np
 from scipy.signal import butter, sosfilt, fftconvolve, resample_poly
@@ -75,6 +75,8 @@ for i, e in enumerate(events["sounds"]):
     at = int(e["t"] * R)
     if e["name"] == "VOICE":
         w = wave.open(sys.argv[2]); v = np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(float) / 32768; v = high(resample_poly(v, R, w.getframerate()), 90); v *= 0.16 / np.sqrt((v[np.abs(v) > 0.02] ** 2).mean()); voice[at:at + len(v)] += v[:n - at]; continue
+    if e["name"] == "SAY":
+        w = wave.open(sys.argv[4]); w.setpos(round(e["at"] * R)); v = np.frombuffer(w.readframes(round(e["d"] * R)), "<i2").astype(float) / 32768; v = high(v, 70) * 1.1; voice[at:at + len(v)] += v[:n - at]; continue
     x = make(e["name"], e.get("n", 0), e.get("d", 0.5)); x = x / np.abs(x).max() * LEVEL[e["name"]] * e["gain"]; x = x[:n - at]; tail = min(96, len(x)); x[-tail:] *= np.linspace(1, 0, tail)
     p = 0.0 if e["name"] in {"boom", "slam", "thud", "ding"} else 0.45 * np.sin(i * 2.39); l, r = np.cos((p + 1) * np.pi / 4), np.sin((p + 1) * np.pi / 4)
     s = np.stack([x * l, x * r], 1) * 1.414; mix[at:at + len(x)] += s; wet[at:at + len(x)] += s * (0.06 if e["name"] in DRY else 0.2)

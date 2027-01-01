@@ -8,8 +8,12 @@ const at = (t, a, d) => clamp((t - a) / d);
 const pulse = (t, a, d = 0.16) => (t < a || t > a + d ? 0 : Math.sin((Math.PI * (t - a)) / d) ** 0.6);
 const rnd = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 const inkOn = (bg) => (lum(hex(bg)) > 0.32 ? INK : "#ffffff");
-const SOUNDS = []; let base = 0;
-const S = (t, name, gain = 1, o = {}) => SOUNDS.push({ t: +(base + t).toFixed(4), name, gain, ...o });
+/** The long film (index.html#long): the same scenes, slower, waiting for a narrator. */
+const LONG = location.hash === "#long";
+/** Seconds since the scene began, also while it waits: for what should never stand still. */
+let live = 0;
+const SOUNDS = [];
+const S = (t, name, gain = 1, o = {}) => SOUNDS.push({ scene: SCENES.length, t, name, gain, ...o });
 
 // ---- pieces
 const P = (c, s, x, y, size, color, o = {}) => mid(c, s, x, y, size, color, { weight: 700, font: "Plex", ...o });
@@ -44,7 +48,7 @@ function field(c, t, s, { y = 372, h = 150, size = 54, cursor = true, sel, wet, 
   const ltr = s && !isAr(s);
   lines.forEach((l, i) => P(c, l, ltr ? 84 : right, y0 + i * lh, size, INK, { weight: 500, align: ltr ? "left" : "right" }));
   if (!s && hint) P(c, hint, right - 14, y0, size, "#9aa3b8", { weight: 500, align: "right" });
-  if (cursor !== false && (t * 1.6) % 1 < 0.62) { const l = lines.at(-1), cut = typeof cursor === "number" ? l.slice(0, cursor) : l; c.fillStyle = BLUE; c.fillRect((ltr ? 84 + f(cut) : right - f(cut)) - 3, y0 + (lines.length - 1) * lh - size * 0.68, 5, size * 1.36); }
+  if (cursor !== false && (live * 1.6) % 1 < 0.62) { const l = lines.at(-1), cut = typeof cursor === "number" ? l.slice(0, cursor) : l; c.fillStyle = BLUE; c.fillRect((ltr ? 84 + f(cut) : right - f(cut)) - 3, y0 + (lines.length - 1) * lh - size * 0.68, 5, size * 1.36); }
   c.restore();
 }
 function finger(c, x, y, k) { if (k <= 0.01) return; c.save(); c.globalAlpha *= clamp(k); const r = 46 * (1.35 - 0.35 * k); c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = "rgba(255,255,255,.5)"; c.shadowColor = "#0006"; c.shadowBlur = 20; c.fill(); c.lineWidth = 5; c.strokeStyle = "rgba(22,33,58,.65)"; c.stroke(); c.restore(); }
@@ -61,12 +65,12 @@ function phone(c, x, y, w, pic, { k = 1, rot = 0, next, nk = 0 } = {}) {
 }
 
 // ---- scenes
-const SCENES = []; let clock = 0;
+const SCENES = [];
 /** [make] runs once, lists the sounds and gives the drawing. Scenes with `kb` share the one keyboard. */
-function scene(d, bg, make, o = {}) { base = clock; SCENES.push({ s: clock, d, bg, ...o, ...make(d) }); clock += d; }
+function scene(d, bg, make, o = {}) { const m = make(d); SCENES.push({ d, bg, ...o, ...m }); }
 const kbScene = (d, bg, skin, make, o) => scene(d, bg, (D) => { if (o?.hush !== 1) S(0, "whoosh", 0.55); return { kb: true, skin, ...make(D) }; }, o);
 const look = (bg) => (lum(hex(bg)) > 0.32 ? { color: INK, mark: INK, on: lum(hex(bg)) > 0.6 ? YEL : "#fff" } : { color: "#fff", mark: YEL, on: INK });
-const ghosts = (c, t, bg, set, seed = 0) => { c.save(); c.globalAlpha = 0.07; [...set].forEach((ch, i) => { const z = 420 + 260 * rnd(seed + i), x = SW * (0.1 + 0.8 * rnd(seed + i + 9)) + Math.sin(t * 0.5 + i) * 30, y = SH * ((i + 0.5) / set.length) - t * (30 + 40 * rnd(i + seed + 3)); c.save(); c.translate(x, y); c.rotate((rnd(seed + i + 5) - 0.5) * 0.7 + t * 0.03); P(c, ch, 0, 0, z, inkOn(bg)); c.restore(); }); c.restore(); };
+const ghosts = (c, t, bg, set, seed = 0) => { c.save(); c.globalAlpha = 0.07; [...set].forEach((ch, i) => { const z = 420 + 260 * rnd(seed + i), x = SW * (0.1 + 0.8 * rnd(seed + i + 9)) + Math.sin(live * 0.5 + i) * 30, y = SH * ((i + 0.5) / set.length) - live * (30 + 40 * rnd(i + seed + 3)); c.save(); c.translate(x, y); c.rotate((rnd(seed + i + 5) - 0.5) * 0.7 + live * 0.03); P(c, ch, 0, 0, z, inkOn(bg)); c.restore(); }); c.restore(); };
 
 // 1. don't type: talk
 scene(1.25, "#0e1320", () => {
@@ -79,7 +83,7 @@ scene(1.25, "#0e1320", () => {
     const k = out(at(t, 0.76, 0.2)); if (k > 0) { c.save(); c.translate(SW / 2, 860); c.rotate(-0.06); c.fillStyle = "#ff5a4a"; rr(c, 400 - 800 * k, -22, 800 * k, 44, 22); c.fill(); c.restore(); }
   } };
 });
-scene(0.95, BLUE, () => ({ from: [SW / 2, 860], draw(c, t) { const k = spring(t * 1.3), z = lerp(0.4, 1, k); for (let i = 0; i < 3; i++) { const r = (t * 1.1 + i / 3) % 1; c.beginPath(); c.arc(SW / 2, 700, 300 + r * 620, 0, 7); c.lineWidth = 26 * (1 - r); c.strokeStyle = `rgba(255,224,74,${0.8 * (1 - r)})`; c.stroke(); } c.save(); c.translate(SW / 2, 700); c.scale(z, z); rr(c, -430, -215, 860, 440, 60); c.fillStyle = YEL; c.rotate(-0.03); c.fill(); P(c, "تكلّم", 0, 0, 330, INK); c.restore(); } }));
+scene(0.95, BLUE, () => ({ from: [SW / 2, 860], draw(c, t) { const k = spring(t * 1.3), z = lerp(0.4, 1, k); for (let i = 0; i < 3; i++) { const r = (live * 1.1 + i / 3) % 1; c.beginPath(); c.arc(SW / 2, 700, 300 + r * 620, 0, 7); c.lineWidth = 26 * (1 - r); c.strokeStyle = `rgba(255,224,74,${0.8 * (1 - r)})`; c.stroke(); } c.save(); c.translate(SW / 2, 700); c.scale(z, z); rr(c, -430, -215, 860, 440, 60); c.fillStyle = YEL; c.rotate(-0.03); c.fill(); P(c, "تكلّم", 0, 0, 330, INK); c.restore(); } }));
 
 // 2. voice, with what the engine really heard in voice.wav and when
 const HEARD = [[0.72, "سأصل بعد"], [1.05, "سأصل بعد 10"], [1.35, "سأصل بعد 10 دقائق"], [2.35, "سأصل بعد 10 دقائق، هل أحضر"], [2.65, "سأصل بعد 10 دقائق، هل أحضر معي"], [3.15, "سأصل بعد 10 دقائق، هل أحضر معي القهوة"], [4.15, "سأصل بعد 10 دقائق، هل أحضر معي القهوة؟"]];
@@ -116,13 +120,13 @@ scene(4.3, "#0b6b57", (d) => {
   L.forEach(([q], i) => S(q, "pop", 0.8, { n: i })); S(1.55, "swipe", 0.6); S(2.8, "swipe", 0.6); for (let i = 1; i < 11; i++) S(0.2 + i * 0.115, "tick", 0.25, { n: i });
   return { draw(c, t) { ghosts(c, t, "#0b6b57", "سجّل", 3); const r = "rec" + clamp(Math.floor((t - 0.2) / 0.1), 0, 13), p = "play" + clamp(Math.floor((t - 1.7) / 0.36), 0, 3);
     const [a, b, k] = t < 1.5 ? [r] : t < 2.75 ? ["rec13", p, at(t, 1.5, 0.3)] : [p, "home", at(t, 2.75, 0.3)];
-    phone(c, 46, 360, 530, a, { k: out(at(t, 0, 0.5)), rot: -0.02 + 0.012 * Math.sin(t), next: b, nk: k }); title(c, t, ["سجّل [ملاحظاتك بصوتك]"], { y: 180, size: 100 }); P(c, "١", 120, 180, 0.1, "#fff"); chipList(c, t, L, 826, 455, 140, 1); } };
+    phone(c, 46, 360, 530, a, { k: out(at(t, 0, 0.5)), rot: -0.02 + 0.012 * Math.sin(live), next: b, nk: k }); title(c, t, ["سجّل [ملاحظاتك بصوتك]"], { y: 180, size: 100 }); P(c, "١", 120, 180, 0.1, "#fff"); chipList(c, t, L, 826, 455, 140, 1); } };
 });
 scene(4.3, "#fca311", () => {
   S(0, "whoosh", 0.8); S(0.1, "thud", 0.6); const files = [["MP3", "#ff5a4a"], ["MP4", BLUE], ["رسالة صوتية", "#0b6b57"], ["كتاب صوتي", "#7a3ea8"]], F0 = 0.35; files.forEach((_, i) => { S(F0 + i * 0.14, "pop", 0.7, { n: i }); S(F0 + 0.5 + i * 0.12, "suck", 0.7, { n: i }); });
   for (let i = 0; i < 16; i++) S(1.25 + i * 0.1, "tick", 0.3, { n: i }); S(2.95, "ding", 0.9); const L = [[2.5, "مهما كان طويلًا", "recent"], [3.0, "نص وWord وPDF", "send"], [3.25, "ترجمة للفيديو SRT", "text"], [3.5, "شاركه من أي تطبيق", "down"]]; L.forEach(([q], i) => S(q, "pop", 0.7, { n: i + 2 }));
   return { draw(c, t) { const bg = "#fca311"; ghosts(c, t, bg, "نصصوت", 12); const j = "job" + clamp(Math.floor((t - 1.2) / 0.125), 0, 13), bump = pulse(t, 0.9, 0.5) * 0.02;
-    c.save(); c.translate(770, 890); c.scale(1 + bump, 1 + bump); c.translate(-770, -890); phone(c, 505, 360, 530, t < 1.2 ? "pick" : j, { k: out(at(t, 0, 0.5)), rot: 0.02 - 0.012 * Math.sin(t) }); c.restore();
+    c.save(); c.translate(770, 890); c.scale(1 + bump, 1 + bump); c.translate(-770, -890); phone(c, 505, 360, 530, t < 1.2 ? "pick" : j, { k: out(at(t, 0, 0.5)), rot: 0.02 - 0.012 * Math.sin(live) }); c.restore();
     title(c, t, ["فرّغ [أي تسجيل إلى نص]"], { y: 180, size: 100, ...look(bg) });
     files.forEach(([s, col], i) => { const a = spring(at(t, F0 + i * 0.14, 0.5)), g = io(at(t, F0 + 0.5 + i * 0.12, 0.32)); if (t < F0 + i * 0.14 || g >= 1) return; const x = lerp(250, 770, g), y = lerp(500 + i * 190, 760, g) - Math.sin(g * Math.PI) * 120, z = a * (1 - 0.75 * g); c.save(); c.translate(x, y); c.rotate((i % 2 ? 0.05 : -0.05) + g * 1.2); c.scale(z, z); rr(c, -190, -75, 380, 150, 36); c.fillStyle = col; c.fill(); for (let b = 0; b < 9; b++) { const q = 12 + 34 * Math.abs(Math.sin(b * 1.7 + t * 9 + i)); rr(c, 60 + b * 13, -q / 2, 7, q, 4); c.fillStyle = "#ffffffcc"; c.fill(); } P(c, s, -60, 0, 48, "#fff", { max: 220 }); c.restore(); });
     chipList(c, t, L, 252, 500, 170, -1); } };
@@ -227,10 +231,11 @@ kbScene(4.2, YEL, "dark", () => {
 });
 
 // 8. and the rest
-scene(3.3, "#0e1320", () => {
+const GAP = LONG ? 0.5 : 0.16;
+scene(LONG ? 6.4 : 3.3, "#0e1320", () => {
   const L = [["settings", "كلمات السر من مدير كلمات المرور"], ["text", "مدقق إملائي لهاتفك كله"], ["mic", "أوامر صوتية: سطر جديد، احذف هذا"], ["phrases", "اختصارات تتحول إلى نص كامل"], ["123", "صف أرقام، عربية أو إنجليزية"], ["tools", "شريط أدوات ترتّبه بنفسك"], ["globe", "خمس لغات"], ["resize", "يتعلّم موضع إصبعك"], ["close", "إخفاء أي اقتراح لا يعجبك"], ["clipboard", "نسخة احتياطية لكل شيء"]];
-  S(0, "whoosh", 0.7); L.forEach((_, i) => S(0.3 + i * 0.16, "snap", 0.9, { n: i * 2 })); S(2.1, "boom", 0.5);
-  return { draw(c, t, d) { title(c, t, ["وأيضًا…"], { y: 130, size: 120 }); L.forEach(([ic, s], i) => { const a = 0.28 + i * 0.16, k = spring(at(t, a, 0.5)); if (t < a) return; const y = 275 + i * 104, hot = 1 - at(t, a + 0.1, 0.5); c.save(); c.translate(SW / 2 + (1 - k) * (i % 2 ? -500 : 500), y); rr(c, -490, -44, 980, 90, 30); c.fillStyle = css(blend(hex("#1c2437"), hex(YEL), hot)); c.fill(); const col = hot > 0.5 ? INK : "#fff"; icon(c, ic, 430, 0, 26, hot > 0.5 ? INK : YEL); P(c, s, 380, 0, 46, col, { align: "right", max: 840 }); c.restore(); }); } };
+  S(0, "whoosh", 0.7); L.forEach((_, i) => S(0.3 + i * GAP, "snap", 0.9, { n: i * 2 })); S(0.5 + 10 * GAP, "boom", 0.5);
+  return { draw(c, t, d) { title(c, t, ["وأيضًا…"], { y: 130, size: 120 }); L.forEach(([ic, s], i) => { const a = 0.28 + i * GAP, k = spring(at(t, a, 0.5)); if (t < a) return; const y = 275 + i * 104, hot = 1 - at(t, a + 0.1, 0.5); c.save(); c.translate(SW / 2 + (1 - k) * (i % 2 ? -500 : 500), y); rr(c, -490, -44, 980, 90, 30); c.fillStyle = css(blend(hex("#1c2437"), hex(YEL), hot)); c.fill(); const col = hot > 0.5 ? INK : "#fff"; icon(c, ic, 430, 0, 26, hot > 0.5 ? INK : YEL); P(c, s, 380, 0, 46, col, { align: "right", max: 840 }); c.restore(); }); } };
 });
 // 9. private
 scene(2.7, "#0b6b57", () => {
@@ -241,27 +246,80 @@ scene(2.7, "#0b6b57", () => {
 scene(3.3, "#0e1320", () => {
   S(0, "whoosh", 0.8); S(0.1, "boom", 0.7); for (let i = 0; i < 34; i++) S(0.55 + i * 0.03, "key", 0.35, { n: i }); S(1.65, "ding", 0.8); S(1.9, "marker", 0.6);
   const code = ["Sums.of(before)", "Live::new(&models)", "Erase.keep(text, words)", "Glide.decode(xs, ys, map)", "add_marks(text)", "Picks.of(copied)", "Dates.hijri(now)", "Tidy.plain(text)", "Layouts.letters(options)", "onSwipeLanguage(forward)", "Spoken.hear(commit)", "Skin(theme)"];
-  return { draw(c, t) { c.save(); c.globalAlpha = 0.16; code.forEach((s, i) => mid(c, s, (rnd(i + 3) * 0.9 + 0.05) * SW, ((i * 130 - t * 70 + 2000) % 1560) - 60, 44, "#8fa4ff", { font: "Consolas", dir: "ltr" })); c.restore();
-    title(c, t, ["مفتوح المصدر", "[بالكامل]"], { y: 360, size: 158 }); const k = out(at(t, 0.35, 0.4)), u = "github.com/AhmadMansy/ektebli", n = clamp(Math.floor((t - 0.55) / 0.034), 0, u.length); c.save(); c.globalAlpha = k; c.translate(SW / 2, 830); c.scale(0.9 + 0.1 * k, 0.9 + 0.1 * k); rr(c, -490, -75, 980, 150, 40); c.fillStyle = "#1c2437"; c.fill(); mid(c, "›", -440, 0, 60, YEL, { font: "Consolas" }); const w = mid(c, u.slice(0, n), -400, 0, 51, "#fff", { font: "Consolas", align: "left", dir: "ltr" }); if ((t * 2) % 1 < 0.6) { c.fillStyle = YEL; c.fillRect(-392 + w, -32, 24, 62); } c.restore();
+  return { draw(c, t) { c.save(); c.globalAlpha = 0.16; code.forEach((s, i) => mid(c, s, (rnd(i + 3) * 0.9 + 0.05) * SW, ((i * 130 - live * 70 + 2000) % 1560) - 60, 44, "#8fa4ff", { font: "Consolas", dir: "ltr" })); c.restore();
+    title(c, t, ["مفتوح المصدر", "[بالكامل]"], { y: 360, size: 158 }); const k = out(at(t, 0.35, 0.4)), u = "github.com/AhmadMansy/ektebli", n = clamp(Math.floor((t - 0.55) / 0.034), 0, u.length); c.save(); c.globalAlpha = k; c.translate(SW / 2, 830); c.scale(0.9 + 0.1 * k, 0.9 + 0.1 * k); rr(c, -490, -75, 980, 150, 40); c.fillStyle = "#1c2437"; c.fill(); mid(c, "›", -440, 0, 60, YEL, { font: "Consolas" }); const w = mid(c, u.slice(0, n), -400, 0, 51, "#fff", { font: "Consolas", align: "left", dir: "ltr" }); if ((live * 2) % 1 < 0.6) { c.fillStyle = YEL; c.fillRect(-392 + w, -32, 24, 62); } c.restore();
     title(c, t, ["اقرأ الشيفرة، وعدّلها، وشارك"], { y: 1030, size: 64, t0: 1.7 }); const q = spring(at(t, 1.95, 0.5)); if (t > 1.95) pill(c, "رخصة Apache 2.0", SW / 2, 1170, { size: 44, bg: YEL, k: q }); } };
 });
 // 11. the end
-scene(3.9, BLUE, () => {
+scene(3.4, BLUE, () => {
   S(0, "whoosh", 1); S(0.12, "boom", 1); S(0.55, "marker", 0.8); S(1.0, "pop", 1); S(1.25, "pop", 0.8); S(1.3, "sparkle", 0.9);
   const r = rects(layout("ektebli"), slab(5) - BAR), L = [...r.values()].filter((b) => !b.k.act);
-  return { draw(c, t) { L.forEach((b, i) => { const k = (t * 0.16 + rnd(i) * 1.2) % 1.2; c.save(); c.translate(rnd(i + 11) * SW, SH + 100 - k * 1700); c.rotate((rnd(i + 5) - 0.5) * 1.6 + t * 0.2); c.globalAlpha = 0.14; rr(c, -56, -62, 112, 124, 24); c.fillStyle = "#fff"; c.fill(); P(c, b.k.l, 0, 0, 62, BLUE, { font: "KB", weight: 400 }); c.restore(); });
+  return { draw(c, t) { L.forEach((b, i) => { const k = (live * 0.16 + rnd(i) * 1.2) % 1.2; c.save(); c.translate(rnd(i + 11) * SW, SH + 100 - k * 1700); c.rotate((rnd(i + 5) - 0.5) * 1.6 + live * 0.2); c.globalAlpha = 0.14; rr(c, -56, -62, 112, 124, 24); c.fillStyle = "#fff"; c.fill(); P(c, b.k.l, 0, 0, 62, BLUE, { font: "KB", weight: 400 }); c.restore(); });
     const k = spring(t * 1.1); c.save(); c.translate(SW / 2, 330); c.scale(k, k); c.shadowColor = "#0006"; c.shadowBlur = 60; c.shadowOffsetY = 24; rr(c, -145, -145, 290, 290, 66); c.fillStyle = "#fff"; c.fill(); c.shadowColor = "transparent"; rr(c, -137, -137, 274, 274, 60); c.clip(); c.drawImage(shot("icon"), -137, -137, 274, 274); c.restore();
     title(c, t, ["[اكتبلي]"], { y: 650, size: 210, t0: 0.3 }); title(c, t, ["تكلّم، وهو يكتب"], { y: 893, size: 80, t0: 0.65 });
-    const q = spring(at(t, 1.0, 0.5)); if (t > 1) { const z = q * (1 + 0.025 * Math.sin(t * 5)); pill(c, "مجانًا على Google Play", SW / 2, 1050, { size: 60, k: z, pad: 0.9 }); } if (t > 1.25) { c.save(); c.globalAlpha = at(t, 1.25, 0.3); P(c, "مفتوح المصدر  ·  بلا إعلانات  ·  بلا إنترنت", SW / 2, 1182, 42, "#dfe5ff"); P(c, "sanabelapps.com", SW / 2, 1262, 44, YEL); c.restore(); } } };
+    const q = spring(at(t, 1.0, 0.5)); if (t > 1) { const z = q * (1 + 0.025 * Math.sin(live * 5)); pill(c, "مجانًا على Google Play", SW / 2, 1050, { size: 60, k: z, pad: 0.9 }); } if (t > 1.25) { c.save(); c.globalAlpha = at(t, 1.25, 0.3); P(c, "مفتوح المصدر  ·  بلا إعلانات  ·  بلا إنترنت", SW / 2, 1182, 42, "#dfe5ff"); P(c, "sanabelapps.com", SW / 2, 1262, 44, YEL); c.restore(); } } };
 });
-const LENGTH = clock;
+// 12. who made it
+scene(2.3, "#fffaf0", () => {
+  S(0, "whoosh", 0.8); S(0.16, "thud", 0.9); S(0.35, "sparkle", 0.8);
+  return { from: [SW / 2, 640], draw(c, t) { const k = spring(at(t, 0.08, 0.7)), z = (0.5 + 0.5 * k) * (1 + live * 0.008), im = shot("maker"), w = 800, h = (w * im.height) / im.width; c.save(); c.globalAlpha = at(t, 0.06, 0.15); c.translate(SW / 2, 620 + (1 - k) * 120); c.scale(z, z); c.imageSmoothingQuality = "high"; c.drawImage(im, -w / 2, -h / 2, w, h); c.restore();
+    const q = out(at(t, 0.5, 0.45)); c.save(); c.globalAlpha = q; P(c, "sanabelapps.com", SW / 2, 930 + (1 - q) * 40, 58, INK); c.restore(); } };
+});
+
+// ---- time. Each scene plays at `v`; a line starts at its second of the scene, and the scene does not pass |second| before the
+// narrator gets there, nor `stop` before the line is over; there it stays `rest` more, to be read.
+const SAY = [
+  { v: 1, say: [["00", 0.02, "لا تكتب |1.2| تكلم", 1.24]] }, { v: 0.9, over: 1 },
+  { v: 1, say: [["02a", 0.2, "", 0.82], ["02b", 5.22, "", 6.4]] },
+  { say: [["03", 0.25, "اكتبلي |0.58| تكلم، وهو يكتب", 1.9]] },
+  { say: [["04", 0.1, "ثلاث مزايا في تطبيق واحد: |0.22| ملاحظات صوتية، |0.47| وتفريغ الصوت والفيديو، |0.72| ولوحة مفاتيح كاملة.", 1.65]] },
+  { say: [["05", 0.1, "سجل ملاحظاتك بصوتك، |0.48| فيظهر الكلام فورا، |0.98| وأكملها لاحقا. |1.5| اسمع التسجيل والنص يتابعك، |2.33| واحفظه نصا أو وورد أو بي دي إف، |2.98| ثم صنف |3.33| وابحث في كل شيء.", 4.2]] },
+  { say: [["06", 0.1, "فرغ أي تسجيل إلى نص: صوتا، أو فيديو، أو رسالة، أو كتابا كاملا، |0.84| مهما كان |2.48| طويلا. |2.98| واحفظه نصا أو ملفا |3.23| أو ترجمة للفيديو، |3.48| وشاركه من أي تطبيق.", 4.2]] },
+  { v: 0.85, say: [["07", 0.15, "", 1.8]] },
+  { say: [["08", 0.1, "تقترح عليك الكلمات، |1.1| وتتعلم كلماتك.", 2]] },
+  { say: [["09", 0.1, "مرر إصبعك |0.38| على الحروف، فتكتب الكلمة.", 1.9]] },
+  { say: [["10", 0.1, "اكتب العربية بحروف إنجليزية، |1.06| أو الإنجليزية بحروف عربية، |2.44| دون تبديل اللوحة.", 3]] },
+  { say: [["11", 0.1, "اكتب المسألة وسط كلامك، فيظهر الناتج، |2.02| وتضيفه بلمسة.", 2.9]] },
+  { say: [["12", 0.1, "اسحب من زر الحذف لتحديد الكلمات، |1.56| وارفع إصبعك لتحذفها. حذفت بالخطأ؟ |2.46| أعدها بلمسة.", 3.8]] },
+  { say: [["13", 0.1, "زر المسافة يحرك المؤشر، |1.45| وبسحبة سريعة تتغير اللغة، |2.22| بين خمس لغات.", 3]] },
+  { v: 0.7, say: [["14", 0.05, "", 4.4]] },
+  { v: 0.85, rest: 1.1, say: [["15", 0.05, "وغير شكلها كما تحب: اثنا عشر شكلا جاهزا، |3.72| أو ألوانك، أو صورة من عندك.", 4.25]] },
+  { say: [["16", 0.1, "تحفظ آخر خمسين نصا نسختها، |1.3| وتلتقط لك رمز التحقق وحده.", 2.8]] },
+  { v: 0.85, say: [["17", 0.1, "", 2.35]] },
+  { v: 0.8, say: [["18", 0.1, "حدد، |1.3| وقص، والصق بدقة، |1.78| وتراجع بلمسة.", 2.6]] },
+  { v: 0.85, say: [["19", 0.1, "", 2.45]] },
+  { v: 0.95, rest: 0.35, say: [["20", 0.1, "رسائلك جاهزة بالوقت والتاريخ، |1.42| ميلاديا أو هجريا. |2.5|", 3]] },
+  { say: [["21", 0.05, "وعلى الشكل الذي يناسبك: بيد واحدة، |0.88| أو عائمة، |1.93| أو باثني عشر زرا، |2.68| أو بمفاتيح الكمبيوتر، |3.38| وبالحجم الذي تريده.", 4.1]] },
+  { v: 0.95, say: [["22", 0.05, "وأيضا: كلمات السر، |0.77| ومدقق إملائي، |1.27| وأوامر صوتية، |1.77| واختصارات، |2.77| وشريط ترتبه بنفسك، |4.77| ونسخة احتياطية لكل شيء.", 6.3]] },
+  { say: [["23", 0.1, "لا يملك حتى إذن الإنترنت. |0.88| لا حساب، |1.1| ولا إعلانات، |1.32| ولا تتبع، |1.54| ولا يتذكر كلمات السر.", 2.6]] },
+  { say: [["24", 0.1, "وهو مفتوح المصدر بالكامل. |1.66| اقرأ الشيفرة، وعدلها، وشارك.", 3.2]] },
+  { say: [["25", 0.25, "اكتبلي. |0.95| حمله مجانا من جوجل بلاي.", 2.8]] },
+  { say: [["26", 0.3, "", 2.2]] },
+];
+let LENGTH = 0;
+SCENES.forEach((sc, i) => {
+  const { v = 0.95, say = [], rest = 0 } = LONG ? SAY[i] : { v: 1 }, pts = [[0, 0]]; let u = 0, s = 0;
+  const play = (to) => { if (to > s) { u += (to - s) / v; pts.push([u, (s = to)]); } }, wait = (until) => { if (until > u) pts.push([(u = until), s]); };
+  sc.s = LENGTH;
+  for (const [id, from, text, stop] of say) {
+    const line = LINES[id], all = text.replace(/\|[\d.]+\|/g, "").length; let said = 0; play(from); const u0 = u; SOUNDS.push({ out: LENGTH + u0, name: "SAY", gain: 1, at: line.at, d: line.d });
+    text.split("|").forEach((x, j) => { if (j % 2 === 0) { said += x.length; return; } const q = (said / all) * line.d, near = [...line.pauses, line.d].sort((a, b) => Math.abs(a - q) - Math.abs(b - q))[0]; play(+x); wait(u0 + (Math.abs(near - q) < 0.7 ? near : q) - 0.05); });
+    play(stop); wait(Math.max(u0 + line.d + 0.02, u + rest));
+  }
+  play(sc.d); sc.D = u; LENGTH += u;
+  sc.time = (x) => { let j = 1; while (j < pts.length - 1 && pts[j][0] < x) j++; const [a, b] = [pts[j - 1], pts[j]]; return x > b[0] ? b[1] + (x - b[0]) * v : lerp(a[1], b[1], (x - a[0]) / (b[0] - a[0] || 1)); };
+  sc.when = (x) => { let j = 1; while (j < pts.length - 1 && pts[j][1] < x) j++; const [a, b] = [pts[j - 1], pts[j]]; return b[1] === a[1] ? a[0] : lerp(a[0], b[0], (x - a[1]) / (b[1] - a[1])); };
+});
+for (const q of SOUNDS) { const sc = SCENES[q.scene]; if (sc) { if (q.d) q.d = sc.when(q.t + q.d) - sc.when(q.t); q.t = sc.s + sc.when(q.t); } else q.t = q.out; q.t = +q.t.toFixed(4); }
+SOUNDS.sort((a, b) => a.t - b.t);
 
 // ---- one frame
 function wipe(c, color, x, y, k) { if (k <= 0) return; c.fillStyle = color; if (k >= 1) return c.fillRect(0, 0, SW, SH); c.beginPath(); c.arc(x, y, 1500 * k, 0, 7); c.fill(); }
 function frame(c, T) {
-  T = clamp(T, 0, LENGTH - 1e-4); const i = SCENES.findIndex((s) => T < s.s + s.d), sc = SCENES[i], t = T - sc.s, prev = SCENES[i - 1];
+  T = clamp(T, 0, LENGTH - 1e-4); const i = SCENES.findIndex((s) => T < s.s + s.D), sc = SCENES[i], t = sc.time(T - sc.s), prev = SCENES[i - 1];
   c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.fillStyle = prev ? (prev.lastBg ?? prev.bg) : sc.bg; c.fillRect(0, 0, SW, SH);
-  if (prev && !prev.kb && !sc.kb && t < 0.24) { c.save(); prev.draw(c, prev.d + t, prev.d); c.restore(); }
+  if (prev && !prev.kb && !sc.kb && t < 0.24) { c.save(); live = prev.D + T - sc.s; prev.draw(c, prev.d + t, prev.d); c.restore(); }
+  live = T - sc.s;
   wipe(c, sc.bg, ...(sc.from ?? [SW / 2, sc.kb ? 930 : SH * 0.6]), out(at(t, 0, 0.42)));
   if (!prev?.kb || !sc.kb) { if (t < 0.24 && prev && !(prev.kb && sc.kb)) { c.save(); c.beginPath(); c.arc(...(sc.from ?? [SW / 2, SH * 0.6]), 1500 * out(at(t, 0, 0.42)), 0, 7); c.clip(); paint(c, sc, t, prev); c.restore(); return; } }
   paint(c, sc, t, prev);

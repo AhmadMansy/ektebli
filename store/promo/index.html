@@ -11,14 +11,15 @@
 @font-face{font-family:Plex;src:url(fonts/ibm-plex-sans-arabic-arabic-700-normal.woff2);font-weight:700;unicode-range:U+0600-06FF,U+FB50-FDFF,U+FE70-FEFF}
 body{margin:0;background:#222}canvas{display:block;height:100vh;margin:auto}
 </style><canvas id="c" width="1080" height="1350"></canvas>
-<script src="icons.js"></script><script src="kb.js"></script><script src="film.js"></script>
+<script src="icons.js"></script><script src="kb.js"></script><script src="lines.js"></script>
+<script src="film.js"></script>
 <script>
 const main = document.getElementById("c").getContext("2d"), part = Object.assign(document.createElement("canvas"), { width: SW, height: SH }), pc = part.getContext("2d");
 window.ready = (async () => {
   await Promise.all(["400 20px KB", "700 20px KB", "500 20px Plex", "700 20px Plex", "20px Emo"].map((f) => document.fonts.load(f, "اب ab 1 😺")));
   const names = ["home", "pick", ...Array.from({ length: 14 }, (_, i) => "rec" + i), ...Array.from({ length: 4 }, (_, i) => "play" + i), ...Array.from({ length: 14 }, (_, i) => "job" + i)];
   const load = (n, src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(createImageBitmap(i).then((b) => { SHOTS[n] = b; })); i.onerror = no; i.src = src; });
-  await Promise.all([...names.map((n) => load(n, `app/${n}.png`)), load("icon", "icon.png")]);
+  await Promise.all([...names.map((n) => load(n, `app/${n}.png`)), load("icon", "icon.png"), load("maker", "maker.png")]);
 })();
 /** [n] moments within half a frame, laid over each other: motion blur. */
 function shoot(T, n = 1, fps = 60) { for (let i = 0; i < n; i++) { pc.save(); frame(pc, T + (i / n) * (0.6 / fps)); pc.restore(); main.globalAlpha = 1 / (i + 1); main.drawImage(part, 0, 0); } main.globalAlpha = 1; }
