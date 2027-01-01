@@ -9,6 +9,19 @@
 </en-US>
 ```
 
+## 0.1.0 (versionCode 12) — 2027-01-01
+
+### What's new (Google Play)
+
+```
+<ar>
+تتبع لوحة المفاتيح الآن شكل هاتفك، فاتحًا أو داكنًا، ما لم تختر شكلًا آخر. والشكل الكلاسيكي ما زال في الإعدادات.
+</ar>
+<en-US>
+The keyboard now matches your phone, light or dark, unless you choose another theme. The classic look is still in the settings.
+</en-US>
+```
+
 ## 0.1.0 (versionCode 11) — 2026-12-31
 
 The first version on Google Play.

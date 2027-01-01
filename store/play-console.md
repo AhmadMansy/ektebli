@@ -1,6 +1,6 @@
 # Putting Ektebli on Google Play
 
-Package `com.sanabelapps.ektebli`, version 0.1.0 (code 11). File: `android/app/build/outputs/bundle/release/app-release.aab`.
+Package `com.sanabelapps.ektebli`, version 0.1.0 (code 12). File: `android/app/build/outputs/bundle/release/app-release.aab`.
 Releases go through `sanabel-release` (recipe: `sanabel-release.json`, texts: `store/listing.md`, pictures: `store/graphics`).
 
 ## Before the first upload
