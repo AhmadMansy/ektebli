@@ -1,13 +1,79 @@
-# اكتبلي · Ektebli
+<p align="center"><img src="store/icon.png" width="112" alt=""></p>
 
-Offline voice typing for Android, on [TinyASR](https://github.com/dkaraush/tinyasr), Telegram's open speech model.
+<h1 align="center">Ektebli · اكتبلي</h1>
 
-- **Voice notes**: speak, go on later, edit, tag, pin, search; keep the recording and listen while the words follow; share as text, Word or PDF.
-- **Transcription**: any audio or video file (audiobooks too) to text, with SRT or VTT subtitles. Pick a file, or share one to Ektebli from another app.
-- **Keyboard** for any app: letters in five languages with suggestions, correction and swipe typing; a control panel (arrows, select, cut, copy, paste, undo); number pad; the last 50 copied texts, with pins; emoji; text shortcuts; next-word suggestions; Arabic from Latin letters (3amel → عامل); emoji search in Arabic and English; passwords from your password manager; spoken commands ("new line", «علامة استفهام»); one-handed and floating modes, key size, own colours or picture; ready messages; sums, dates and codes in the bar; text tools (tashkeel, digits, lines, capitals); a row of computer keys; a bar you arrange; a spell checker for Android; and voice typing.
-- **Backup**: everything in one file, restored on another phone.
+<p align="center"><b>You talk, it writes. Offline voice typing, transcription and a full Arabic keyboard for Android.</b><br>
+تكلّم، وهو يكتب. كتابة بالصوت وتفريغ للتسجيلات ولوحة مفاتيح عربية كاملة، بدون إنترنت.</p>
 
-Arabic (Egyptian too), English, Spanish, Italian and Portuguese. The app has no internet permission: nothing leaves the phone. Needs Android 8+ on a 64-bit ARM phone.
+<p align="center">
+<a href="https://play.google.com/store/apps/details?id=com.sanabelapps.ektebli"><b>Get it on Google Play</b></a> ·
+<a href="https://sanabelapps.com/en/opensource/ektebli/">Website</a> ·
+<a href="https://sanabelapps.com/opensource/ektebli/">الموقع</a> ·
+<a href="#بالعربية">بالعربية</a>
+</p>
+
+<p align="center"><a href="https://sanabelapps.com/en/opensource/ektebli/"><img src="store/promo/poster.jpg" width="360" alt="A frame of the film: Arabic speech becoming text in the keyboard, in flight mode"></a><br>
+<a href="https://sanabelapps.com/en/opensource/ektebli/">Watch the film (80 seconds, in Arabic)</a></p>
+
+The app has **no internet permission**. Speech becomes text on the phone, with [TinyASR](https://github.com/dkaraush/tinyasr), Telegram's open speech model. No account, no ads, no tracking.
+
+## What it does
+
+**Voice notes.** Words appear as you speak. Go on later, edit, tag, pin and search; keep the recording and listen while the text follows; share as text, Word or PDF.
+
+**Files to text.** Any audio or video file, audiobooks too. Pick a file, or share a voice message to Ektebli from another app. Save as text, Word, PDF, or SRT and VTT subtitles.
+
+**A keyboard for every app**
+
+| | |
+|---|---|
+| Voice | Type by speaking, with spoken commands: "new line", «علامة استفهام» |
+| Typing | Suggestions, next words, swipe typing, text shortcuts, a spell checker for other apps |
+| Arabic and English | 3amel → عامل and بروجكت → project, without switching. Arabic is suggested, never auto-corrected |
+| Sums | Type 100+150 and the answer waits in the bar, as do dates and codes you receive |
+| Editing | Slide from delete to remove words, slide back to restore them; undo and redo; a pad to move, select, cut, copy and paste |
+| Space bar | Slide to move the cursor, flick to change the language |
+| Layouts | 12 Arabic letter orders: Windows, iPhone, Samsung and Google's, 12 keys, phonetic, alphabetical and more; a number pad; a row of computer keys |
+| Looks | 12 themes, your own colours or picture; key size; one-handed, floating or split |
+| Copied texts | The last 50, with search and pins |
+| Text tools | Tashkeel on and off, digits, line joining, capitals |
+| Ready messages | With the time, the day, and Hijri or Gregorian dates filled in |
+| Emoji | Searched in Arabic and English |
+| Privacy | Nothing is remembered in password fields or private tabs; password managers work in the bar |
+
+**Backup.** Everything in one file, restored on another phone.
+
+Speech: Arabic (Egyptian too), English, Spanish, Italian and Portuguese, one language per recording. It can get words wrong, especially with noise. Needs Android 8 or later on a 64-bit ARM phone.
+
+<p align="center">
+<img src="store/graphics/en-US/phoneScreenshots/1-record.png" width="24%" alt="Recording a voice note">
+<img src="store/graphics/en-US/phoneScreenshots/2-file.png" width="24%" alt="Turning a file into text">
+<img src="store/graphics/en-US/phoneScreenshots/3-keyboard.png" width="24%" alt="The keyboard">
+<img src="store/graphics/en-US/phoneScreenshots/5-layouts.png" width="24%" alt="Choosing the Arabic letter order">
+</p>
+
+<div dir="rtl">
+
+## بالعربية
+
+تكلّم، واكتبلي يكتب. كل شيء يعمل على هاتفك، وليس للتطبيق إذن الإنترنت، فلا يستطيع إرسال ما تقوله أو تكتبه. لا حساب ولا إعلانات ولا تتبّع.
+
+- **ملاحظات بالصوت:** تظهر الكلمات وأنت تتكلم. أكملها لاحقًا، وصنّفها وابحث فيها، واسمع التسجيل والنص يتابعه.
+- **تفريغ الصوت والفيديو:** أي ملف مهما طال، أو رسالة صوتية تشاركها من تطبيق آخر. واحفظ النتيجة نصًا أو ملف Word أو PDF أو ترجمة مصاحبة.
+- **لوحة مفاتيح كاملة:** كتابة بالصوت وبالسحب، واقتراحات، و12 ترتيبًا للحروف العربية، و12 شكلًا، وحساب وأنت تكتب، وحذف بالسحب مع التراجع، وسجل للنسخ، وتشكيل، وبحث في الإيموجي، ورسائل جاهزة.
+
+[حمّله مجانًا من Google Play](https://play.google.com/store/apps/details?id=com.sanabelapps.ektebli) · [شاهد الفيديو وكل المزايا](https://sanabelapps.com/opensource/ektebli/)
+
+</div>
+
+## How it is made
+
+- `native/`: Rust. Speech recognition (TinyASR), and the tashkeel network.
+- `android/`: Kotlin. The keyboard, the microphone, files and notes. The keyboard is fully native, without a WebView.
+- `src/`: TypeScript, no framework. The app's own screens, in Capacitor.
+- `store/promo/`: the film, drawn in a canvas from the keyboard's own layouts and colours, its sounds made in Python.
+
+Ideas, bug reports and pull requests are welcome, in Arabic or English.
 
 ## Build
 

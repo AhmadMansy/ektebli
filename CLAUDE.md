@@ -44,6 +44,6 @@ Test
 - Emulator without a microphone: debug builds read `files/fake-mic.raw` (16 kHz s16 mono) instead.
 - Accuracy on the desktop: `cargo run --release --example transcribe`.
 
-Store: releases go through `sanabel-release` (recipe `sanabel-release.json`); steps in `store/play-console.md`, texts in `store/listing.md`, pictures from `node scripts/store-shots.mjs`.
+Store: releases go through `sanabel-release` (recipe `sanabel-release.json`); steps in `store/play-console.md`, texts in `store/listing.md`, pictures from `node scripts/store-shots.mjs`. The film: `store/promo` (`film.js` scenes and sound cues, `kb.js` the keyboard as in `Layouts.kt` and `Skin.kt`; `sheet.mjs` shows moments, `render.mjs` writes frames, `sound.py` mixes; then ffmpeg at 60 fps). The site plays a smaller copy at `public/video/ektebli.mp4`.
 
 Release: `assembleRelease` is signed with this PC's debug key (installed by hand). For Google Play: `./gradlew bundleRelease -Pplay`, signed with the upload key in `Desktop/key stores/ektebli-key` (never in git). The app is about 74 MB; Play allows 500 MB, so no asset pack. The two signatures differ: going from one to the other means uninstalling, which deletes the notes.

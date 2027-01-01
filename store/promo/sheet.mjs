@@ -1,0 +1,7 @@
+// node sheet.mjs <out.png> <t> <t> …: a contact sheet, for a look at single moments
+import { chromium } from "@playwright/test"; import { writeFileSync } from "node:fs"; import { join } from "node:path";
+const [out, ...ts] = process.argv.slice(2); const b = await chromium.launch({ channel: "msedge", args: ["--allow-file-access-from-files"] }); const p = await b.newPage(); p.on("pageerror", (e) => console.log("ERR", e.message)); p.on("console", (m) => console.log(m.text()));
+await p.goto("file:///" + join(import.meta.dirname, "index.html").replaceAll("\\", "/")); await p.evaluate(() => ready);
+if (ts[0] === "scenes") { console.log(await p.evaluate(() => SCENES.map((s, i) => `${i} ${s.s.toFixed(2)}+${s.d}`).join("  ") + " = " + LENGTH.toFixed(2))); ts.shift(); }
+const url = await p.evaluate(async (ts) => { const cols = Math.min(6, ts.length), w = 360, h = 450, c = Object.assign(document.createElement("canvas"), { width: cols * w, height: Math.ceil(ts.length / cols) * h }), x = c.getContext("2d"); ts.forEach((t, i) => { try { shoot(+t); } catch (e) { console.log(t, e.stack); } x.drawImage(main.canvas, (i % cols) * w, Math.floor(i / cols) * h, w - 4, h - 4); x.font = "16px sans-serif"; x.fillStyle = "#f0f"; x.fillText(t, (i % cols) * w + 6, Math.floor(i / cols) * h + 16); }); return c.toDataURL("image/png"); }, ts);
+writeFileSync(out, Buffer.from(url.split(",")[1], "base64")); await b.close();
