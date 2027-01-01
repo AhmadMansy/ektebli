@@ -105,7 +105,7 @@ export function createDemo(): EktebliPlugin {
     })),
     keep: "always",
     hidden: ["كلمه"],
-    theme: "classic",
+    theme: "auto",
     colors: ["#f7d9c4", "#b3341f"],
     photo: false,
     tools: ["emoji", "numpad", "control", "clips", "voice", "menu"],

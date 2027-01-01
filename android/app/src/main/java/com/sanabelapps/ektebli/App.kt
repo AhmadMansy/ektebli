@@ -60,7 +60,7 @@ class Prefs(ctx: Context) {
         get() = p.getInt("kb.hand", 0)
         set(v) = edit { putInt("kb.hand", v) }
     var theme: String
-        get() = p.getString("kb.theme", null)?.takeIf { it in THEMES } ?: "classic"
+        get() = p.getString("kb.theme", null)?.takeIf { it in THEMES } ?: "auto"
         set(v) = edit { putString("kb.theme", v) }
     /** The order of the Arabic letters: see Layouts. */
     var arabic: String
@@ -151,7 +151,7 @@ class Prefs(ctx: Context) {
     companion object {
         val ARABIC = listOf("ektebli", "windows", "asus", "android", "iphone", "wide", "phonetic", "azerty", "alphabet", "tablet", "keypad", "invented")
         val KEEP = mapOf("hour" to 3_600_000L, "day" to 86_400_000L, "always" to Long.MAX_VALUE)
-        val THEMES = listOf("classic", "auto", "light", "dark", "black", "blend", "own", "photo")
+        val THEMES = listOf("auto", "classic", "light", "dark", "black", "blend", "own", "photo")
         val TOOLS = listOf("emoji", "numpad", "control", "clips", "voice", "phrases", "text", "size", "language", "float", "undo", "menu")
         val USUAL_TOOLS = listOf("emoji", "numpad", "control", "clips", "voice")
         const val MOST_TOOLS = 7

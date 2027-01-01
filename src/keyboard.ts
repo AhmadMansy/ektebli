@@ -5,8 +5,8 @@ import { onLeave, readStatus, status } from "./nav";
 import { check, chips, group, iconButton, needMic, row, topBar } from "./ui";
 
 const themes = {
-  classic: "themeClassic",
   auto: "themeAuto",
+  classic: "themeClassic",
   light: "themeLight",
   dark: "themeDark",
   black: "themeBlack",
